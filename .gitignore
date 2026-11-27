@@ -1,0 +1,5 @@
+_notes/
+build/
+*.html.out
+.env
+.DS_Store

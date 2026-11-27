@@ -1,0 +1,233 @@
+package main
+
+import (
+	"bytes"
+	"html/template"
+	"math"
+	"sort"
+	"strings"
+)
+
+// The look follows HolyArrs itself: its design tokens (colours, radii, type) and its table
+// (rounded card, sticky header, hover row). HolyArrs follows the system light/dark setting,
+// and so does this page.
+//
+// The table is built on the server so the page still reads if scripts are blocked in the
+// plugin frame. The script only adds sorting and the filters.
+const pageHTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fidelity</title>
+<style>
+:root{
+--font:-apple-system,BlinkMacSystemFont,'SF Pro Text','Geist Variable','Geist',ui-sans-serif,system-ui,'Segoe UI',sans-serif;
+--bg:#ffffff;--surface-1:#ffffff;--surface-2:#f2f2f4;--surface-3:#e9e9ec;
+--line:rgb(0 0 0/8%);--line-strong:rgb(0 0 0/16%);
+--text:#1d1d1f;--text-muted:#6e6e73;--text-faint:#8e8e93;
+--accent:#e5352b;--ok:#248a3d;--wait:#b25000;--fail:#d70015;
+--r-sm:6px;--r-btn:10px;--r-card:12px;--r-panel:16px;--r-pill:999px;
+color-scheme:light}
+@media(prefers-color-scheme:dark){:root{
+--bg:#0b0b0c;--surface-1:#161618;--surface-2:#1e1e21;--surface-3:#2a2a2e;
+--line:rgb(255 255 255/9%);--line-strong:rgb(255 255 255/18%);
+--text:#f5f5f7;--text-muted:#a1a1a6;--text-faint:#7c7c80;
+--accent:#ff453a;--ok:#30d158;--wait:#ffb340;--fail:#ff6961;
+color-scheme:dark}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:0}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:0 0 16px}
+h1{font:700 28px/1.15 var(--font);letter-spacing:-.02em;margin:0}
+.upd{color:var(--text-muted)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.pill{display:flex;align-items:center;gap:8px;background:var(--surface-1);border:1px solid var(--line-strong);border-radius:var(--r-panel);padding:0 14px;height:44px}
+.pill svg{width:16px;height:16px;flex:none;stroke:var(--text-muted);fill:none;stroke-width:2;stroke-linecap:round}
+.pill input,.pill select{background:transparent;color:var(--text);border:0;outline:0;font:inherit;min-width:0}
+.pill input{width:min(30ch,48vw)}
+.pill select{cursor:pointer;padding-right:4px}
+.pill:focus-within{border-color:var(--text-faint)}
+.count{color:var(--text-muted);font-size:13px;white-space:nowrap;background:var(--surface-2);border-radius:var(--r-btn);padding:3px 8px}
+.card{overflow:clip;border-radius:var(--r-card);background:var(--surface-1);box-shadow:0 0 0 1px var(--line)}
+table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;z-index:1;background:var(--surface-1);border-bottom:1px solid var(--line);padding:0;text-align:left;white-space:nowrap}
+th button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;padding:12px 14px;color:var(--text-muted);font:600 13px/1.35 var(--font);cursor:pointer}
+th button:hover{color:var(--text)}th button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+th.n button{justify-content:flex-end}
+th .arrow{color:var(--accent);font-size:12px;visibility:hidden}
+th[aria-sort] .arrow{visibility:visible}
+th[aria-sort] button{color:var(--text)}
+td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--surface-2)}
+td.n{text-align:right;white-space:nowrap}
+td.film{font-weight:600;font-size:15px}
+td.film span{color:var(--text-muted);font-weight:400;margin-left:6px}
+td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16ch}
+.score{display:inline-block;min-width:3.2ch;text-align:center;border-radius:var(--r-pill);padding:2px 9px;font-weight:700;background:var(--surface-2)}
+.low{color:var(--fail)}.mid{color:var(--wait)}.hi{color:var(--ok)}
+.empty{display:none;text-align:center;color:var(--text-muted);padding:28px}
+.how{margin:24px 0 0;border-radius:var(--r-card);background:var(--surface-1);box-shadow:0 0 0 1px var(--line);padding:18px 20px 20px}
+.how h2{font:700 16px/1.2 var(--font);letter-spacing:-.01em;margin:0 0 4px}
+.how .lead{margin:0 0 14px;color:var(--text-muted)}
+.how .lead b{color:var(--text);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
+.blk{background:var(--surface-2);border-radius:var(--r-btn);padding:12px 14px;min-width:0}
+.blk h3{font:600 13px/1.3 var(--font);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.blk h3 i{font-style:normal;color:var(--text-muted);font-weight:500}
+.blk ol{margin:0;padding-left:18px;color:var(--text-muted);font-size:13px;line-height:1.5}
+.blk p{margin:8px 0 0;color:var(--text-muted);font-size:12px;line-height:1.5}
+.kv{width:100%;border-collapse:collapse;font-size:13px}
+.blk .kv{margin-top:10px}
+.kv td{padding:3px 0;border:0;background:none!important;color:var(--text-muted)}
+.kv td:last-child{text-align:right;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:767px){.hide-phone{display:none}}
+</style></head><body>
+<div class="top"><h1>Fidelity</h1><span class="upd">Updated {{.At}}</span></div>
+<div class="bar">
+<label class="pill"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input id="q" type="search" placeholder="Search movies" aria-label="Search movies"><span class="count" id="count">{{.Count}} movies</span></label>
+<label class="pill"><select id="r" aria-label="Resolution"><option value="">All resolutions</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p or less</option></select></label>
+<label class="pill"><select id="m" aria-label="Score"><option value="">Any score</option><option value="50">Below 50</option><option value="60">Below 60</option><option value="70">Below 70</option><option value="80">Below 80</option></select></label>
+</div>
+<div class="card"><table id="t"><thead><tr>
+<th data-k="s" aria-sort="ascending"><button type="button">Movie <span class="arrow">↑</span></button></th>
+<th data-k="n" class="n"><button type="button">Score <span class="arrow">↑</span></button></th>
+<th data-k="n" class="n"><button type="button">Res <span class="arrow">↑</span></button></th>
+<th data-k="s" class="hide-phone"><button type="button">Video <span class="arrow">↑</span></button></th>
+<th data-k="s" class="hide-phone"><button type="button">Audio <span class="arrow">↑</span></button></th>
+<th data-k="n" class="n hide-phone"><button type="button">Mbit/s <span class="arrow">↑</span></button></th>
+<th data-k="n" class="n"><button type="button">Size <span class="arrow">↑</span></button></th>
+<th data-k="s" class="hide-phone"><button type="button">File <span class="arrow">↑</span></button></th>
+</tr></thead><tbody>
+{{range .Rows}}<tr data-res="{{.Res}}" data-note="{{.Score}}">
+<td class="film" data-v="{{.Name}}">{{.Name}}<span>{{.Year}}</span></td>
+<td class="n" data-v="{{.Score}}"><span class="score {{cls .Note}}">{{.Score}}</span></td>
+<td class="n" data-v="{{.Res}}">{{.ResLabel}}</td>
+<td class="hide-phone" data-v="{{vlabel .Video}}">{{vlabel .Video}}</td>
+<td class="hide-phone" data-v="{{alabel .Audio}}">{{alabel .Audio}} {{.Chans}}</td>
+<td class="n hide-phone" data-v="{{.Mbps}}">{{printf "%.1f" .Mbps}}</td>
+<td class="n" data-v="{{.GB}}">{{printf "%.1f" .GB}} GB</td>
+<td class="rel hide-phone" data-v="{{.Release}}">{{.Release}}{{if .Estimated}} (downloading){{end}}</td>
+</tr>
+{{end}}</tbody></table>
+<div class="empty" id="empty">No movie matches.</div></div>
+<section class="how">
+<h2>How the score is calculated</h2>
+<p class="lead">Every file is scored out of 100: <b>85% video</b> and <b>15% audio</b>.</p>
+<div class="grid">
+<div class="blk"><h3>Video <i>85%</i></h3>
+<ol><li>Take the total bitrate, minus the audio.</li><li>Multiply it by the codec's efficiency.</li><li>Compare it with the reference bitrate for the resolution.</li></ol>
+<table class="kv"><tr><td>AV1</td><td>×1.8</td></tr><tr><td>HEVC</td><td>×1.5</td></tr><tr><td>VP9</td><td>×1.3</td></tr><tr><td>H.264</td><td>×1.0</td></tr></table></div>
+<div class="blk"><h3>Reference bitrate</h3>
+<table class="kv"><tr><td>4K</td><td>9 Mbit/s</td></tr><tr><td>1080p</td><td>3.5 Mbit/s</td></tr><tr><td>720p</td><td>2 Mbit/s</td></tr><tr><td>480p</td><td>1 Mbit/s</td></tr></table>
+<p>Lowered for older films, which need less: ×0.8 up to 1985, ×0.6 up to 1965. The curve levels off near the top, with a cap per resolution: 4K 100, 1080p 95, 720p 70, 480p 50.</p></div>
+<div class="blk"><h3>Audio <i>15%</i></h3>
+<table class="kv"><tr><td>Lossless (TRUEHD, DTS-HD, FLAC)</td><td>100</td></tr><tr><td>EAC3</td><td>85</td></tr><tr><td>DTS, OPUS</td><td>80</td></tr><tr><td>AC3</td><td>75</td></tr><tr><td>AAC</td><td>70</td></tr><tr><td>Other</td><td>65</td></tr></table>
+<p>7.1 adds 5. Lossy stereo scores 60 (75 up to 1980), mono 40 (70 up to 1950).</p></div>
+</div>
+</section>
+<script>
+(function(){
+var t=document.getElementById('t'),b=t.tBodies[0],q=document.getElementById('q'),r=document.getElementById('r'),m=document.getElementById('m'),
+cnt=document.getElementById('count'),empty=document.getElementById('empty'),ths=t.tHead.rows[0].cells;
+function filter(){var s=q.value.toLowerCase(),res=r.value,mx=parseFloat(m.value),n=0;
+for(var i=0;i<b.rows.length;i++){var x=b.rows[i],rv=+x.dataset.res;
+var ok=(!s||x.textContent.toLowerCase().indexOf(s)>-1)&&(!res||(res==='480'?rv<=480:x.dataset.res===res))&&(!mx||parseFloat(x.dataset.note)<mx);
+x.style.display=ok?'':'none';if(ok)n++;}
+cnt.textContent=n+(n===1?' movie':' movies');empty.style.display=n?'none':'block';}
+q.oninput=r.onchange=m.onchange=filter;
+function sortBy(c,asc){var num=ths[c].dataset.k==='n';
+var rows=Array.prototype.slice.call(b.rows);
+rows.sort(function(a,z){var A=a.cells[c].dataset.v,Z=z.cells[c].dataset.v;
+var d=num?(parseFloat(A)||0)-(parseFloat(Z)||0):A.localeCompare(Z,undefined,{numeric:true,sensitivity:'base'});
+return asc?d:-d});
+rows.forEach(function(x){b.appendChild(x)});
+Array.prototype.forEach.call(ths,function(h,i){var a=h.querySelector('.arrow');
+if(i===c){h.setAttribute('aria-sort',asc?'ascending':'descending');a.textContent=asc?'↑':'↓';}
+else{h.removeAttribute('aria-sort');}});}
+Array.prototype.forEach.call(ths,function(th,c){th.querySelector('button').onclick=function(){
+var asc=th.getAttribute('aria-sort')==='ascending'?false:th.getAttribute('aria-sort')==='descending'?true:(th.dataset.k==='s'||c===1);
+sortBy(c,asc);};});
+sortBy(1,true);
+})();
+</script>
+</body></html>
+`
+
+// codecLabel writes a codec in capitals, with the usual dashes and dots.
+func codecLabel(c string) string {
+	switch c {
+	case "h264":
+		return "H.264"
+	case "dtshd":
+		return "DTS-HD"
+	}
+	return strings.ToUpper(c)
+}
+
+var pageTmpl = template.Must(template.New("page").Funcs(template.FuncMap{
+	"vlabel": codecLabel,
+	"alabel": codecLabel,
+	"cls": func(n float64) string {
+		switch {
+		case n < 5:
+			return "low"
+		case n < 7:
+			return "mid"
+		default:
+			return "hi"
+		}
+	},
+}).Parse(pageHTML))
+
+type pageRow struct {
+	Row
+	Name     string
+	ResLabel string
+	Score    int // the note out of 10, times 10
+}
+
+// RenderPage builds the page for a snapshot.
+func RenderPage(s *Snapshot) ([]byte, error) {
+	rows := make([]pageRow, 0, len(s.Rows))
+	for _, r := range s.Rows {
+		pr := pageRow{Row: r, Name: r.Film, ResLabel: resLabel(r.Res), Score: int(math.Round(r.Note * 10))}
+		if n := len(r.Film) - len(yearSuffix(r)); n > 0 && r.Film[n:] == yearSuffix(r) {
+			pr.Name = r.Film[:n]
+		}
+		rows = append(rows, pr)
+	}
+	sort.SliceStable(rows, func(a, b int) bool { return rows[a].Note < rows[b].Note })
+	var buf bytes.Buffer
+	err := pageTmpl.Execute(&buf, map[string]any{
+		"At": s.At.Format("2006-01-02 15:04 UTC"), "Count": len(rows), "Rows": rows,
+	})
+	return buf.Bytes(), err
+}
+
+func yearSuffix(r Row) string {
+	if r.Year == 0 {
+		return ""
+	}
+	return " (" + itoa(r.Year) + ")"
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [12]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+func resLabel(res int) string {
+	if res >= 2160 {
+		return "4K"
+	}
+	return itoa(res) + "p"
+}

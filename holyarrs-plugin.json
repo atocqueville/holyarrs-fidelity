@@ -1,0 +1,28 @@
+{
+  "id": "fidelity",
+  "name": "Fidelity",
+  "version": "0.1.0",
+  "author": "atocqueville",
+  "description": "Scores every movie file out of 100 and lists the best ones to upgrade.",
+  "long_description": "Adds a Fidelity page under Plugins. It reads your library, scores each movie file out of 100 from its bitrate, codec, resolution, the age of the film and its audio, and lists the lowest scores first so you can pick which movies to upgrade next. It only reads your library and changes nothing.",
+  "how_it_works": [
+    "Install the plugin and start it.",
+    "Open Fidelity under Plugins.",
+    "Sort or filter the table, and start with the lowest scores."
+  ],
+  "whats_new": "First release: read-only scoring page.",
+  "category": "Library",
+  "developers": ["atocqueville"],
+  "licence": "MIT",
+  "repo": "https://github.com/atocqueville/holyarrs-fidelity",
+  "support_email": "alex.detocqueville@gmail.com",
+  "support_url": "https://github.com/atocqueville/holyarrs-fidelity/issues",
+  "icon_file": "icon.svg",
+  "min_app_version": "1.3.5",
+  "access": {
+    "hosts": [],
+    "folders": [],
+    "actions": ["pages.add", "library.read", "downloads.read"]
+  },
+  "settings": []
+}
