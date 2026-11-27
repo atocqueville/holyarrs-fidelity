@@ -2,6 +2,8 @@
 
 A [HolyArrs](https://holyarrs.com) plugin that adds a **Fidelity** page. It scores every movie file in your library out of 100 and lists the lowest scores first, so you can decide which movies to upgrade next.
 
+![The Fidelity page in HolyArrs, listing the lowest-scoring movies first](docs/screenshot.webp)
+
 ## What the score means
 
 The score looks at the file itself, not the release label:
