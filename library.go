@@ -24,6 +24,8 @@ type Row struct {
 	GB        float64 `json:"gb"`
 	Release   string  `json:"release"`
 	Estimated bool    `json:"estimated"` // true when the file is still downloading (score from the release name)
+	ID        int     `json:"id"`        // the HolyArrs title id, 0 for a made-up movie
+	Limit     Limit   `json:"limit"`     // what holds the score back
 }
 
 // Snapshot is the whole scored library at one moment.
@@ -124,7 +126,9 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		label := fmt.Sprintf("%s (%d)", t.Name, t.Year)
 		if d, ok := active[t.ID]; ok {
 			res, v, a, ch := ParseRelease(d.Name)
-			snap.Rows = append(snap.Rows, newRow(label, File{d.Size, rt, t.Year, res, v, a, ch}, d.Name, true))
+			r := newRow(label, File{d.Size, rt, t.Year, res, v, a, ch}, d.Name, true)
+			r.ID = t.ID
+			snap.Rows = append(snap.Rows, r)
 			continue
 		}
 		var best *apiFile
@@ -141,7 +145,9 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			snap.NoFile = append(snap.NoFile, label)
 			continue
 		}
-		snap.Rows = append(snap.Rows, newRow(label, fileFromCopy(best, t, rt), best.ReleaseName, false))
+		r := newRow(label, fileFromCopy(best, t, rt), best.ReleaseName, false)
+		r.ID = t.ID
+		snap.Rows = append(snap.Rows, r)
 	}
 	sort.Slice(snap.Rows, func(a, b int) bool { return snap.Rows[a].Note < snap.Rows[b].Note })
 	return snap, nil
@@ -190,6 +196,7 @@ func newRow(label string, f File, release string, est bool) Row {
 	return Row{
 		Film: label, Year: year, Note: f.Note(), Res: f.Res, Video: f.Video, Audio: f.Audio, Chans: f.Chans,
 		Mbps: round1(f.TotalMbps()), GB: round1(float64(f.Size) / 1e9), Release: release, Estimated: est,
+		Limit: f.Limit(),
 	}
 }
 
@@ -197,29 +204,43 @@ func round1(x float64) float64 { return float64(int(x*10+0.5)) / 10 }
 
 // Cache keeps the last snapshot so a page view does not rescan the library each time.
 type Cache struct {
-	mu   sync.Mutex
-	c    *Client
-	snap *Snapshot
-	ttl  time.Duration
+	fetch sync.Mutex // one scan at a time
+	mu    sync.RWMutex
+	c     *Client
+	snap  *Snapshot
+	ttl   time.Duration
 }
 
 func NewCache(c *Client, ttl time.Duration) *Cache { return &Cache{c: c, ttl: ttl} }
 
+// Peek returns the last snapshot at once, however old, or nil before the first scan.
+// A title page waits two seconds at most, so it must never wait for a scan.
+func (k *Cache) Peek() *Snapshot {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.snap
+}
+
 // Get returns a snapshot younger than the cache time, or builds a new one.
-func (k *Cache) Get(ctx context.Context) (*Snapshot, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.snap != nil && time.Since(k.snap.At) < k.ttl {
-		return k.snap, nil
+func (k *Cache) Get(ctx context.Context) (*Snapshot, error) { return k.refresh(ctx, false) }
+
+// refresh scans the library unless a fresh snapshot exists (and force is off).
+func (k *Cache) refresh(ctx context.Context, force bool) (*Snapshot, error) {
+	k.fetch.Lock()
+	defer k.fetch.Unlock()
+	if s := k.Peek(); s != nil && !force && time.Since(s.At) < k.ttl {
+		return s, nil
 	}
 	s, err := Fetch(ctx, k.c)
 	if err != nil {
-		if k.snap != nil {
-			return k.snap, nil // keep showing the last good one
+		if old := k.Peek(); old != nil {
+			return old, nil // keep showing the last good one
 		}
 		return nil, err
 	}
+	k.mu.Lock()
 	k.snap = s
+	k.mu.Unlock()
 	return s, nil
 }
 

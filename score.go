@@ -1,12 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
 )
 
-// Fidelity score ("barème v3"): a /10 note built from the file's total bitrate,
+// Fidelity score ("barème v3"): a /10 note (shown out of 100) built from the file's total bitrate,
 // codec efficiency, resolution, film age and audio codec. 85% video, 15% audio.
 
 // File describes one movie file as the score sees it.
@@ -64,33 +65,122 @@ func (f File) audioNote() float64 {
 	return b
 }
 
-// Note returns the /10 score with one decimal.
-func (f File) Note() float64 {
+// audioRate is the bitrate the audio track is assumed to take.
+func (f File) audioRate() float64 {
+	if am, ok := audioMbps[f.Audio]; ok {
+		return am
+	}
+	return 0.4
+}
+
+// videoMbps is the bitrate left for the video once the audio is taken out.
+func (f File) videoMbps() float64 { return math.Max(f.TotalMbps()-f.audioRate(), 0.2) }
+
+// refFor is the reference video bitrate for this file's resolution and the age of the film.
+func (f File) refFor() float64 {
 	y := f.Year
 	if y == 0 {
 		y = 2000
-	}
-	am, ok := audioMbps[f.Audio]
-	if !ok {
-		am = 0.4
-	}
-	ce, ok := codecEff[f.Video]
-	if !ok {
-		ce = 0.7
 	}
 	res := f.Res
 	if _, ok := refMbps[res]; !ok {
 		res = 480
 	}
-	vm := math.Max(f.TotalMbps()-am, 0.2)
 	ref := refMbps[res]
 	if y <= 1965 {
 		ref *= 0.6
 	} else if y <= 1985 {
 		ref *= 0.8
 	}
-	v := math.Min(10*(1-math.Exp(-vm*ce/ref)), capNote[res])
+	return ref
+}
+
+func (f File) codecEff() float64 {
+	if ce, ok := codecEff[f.Video]; ok {
+		return ce
+	}
+	return 0.7
+}
+
+// videoNote is the /10 video score for a video bitrate, and whether the resolution's cap held it back.
+func (f File) videoNote(vm float64) (v float64, capped bool) {
+	res := f.Res
+	if _, ok := refMbps[res]; !ok {
+		res = 480
+	}
+	raw := 10 * (1 - math.Exp(-vm*f.codecEff()/f.refFor()))
+	if raw >= capNote[res] {
+		return capNote[res], true
+	}
+	return raw, false
+}
+
+// Note returns the /10 score with one decimal.
+func (f File) Note() float64 {
+	v, _ := f.videoNote(f.videoMbps())
 	return math.Round((0.85*v+0.15*f.audioNote())*10) / 10
+}
+
+// Limit says what holds a file's score back.
+type Limit struct {
+	Head   string // a short sentence, such as "Held back by its bitrate"
+	Short  string // two or three words, such as "low bitrate"
+	Detail string // one or two sentences with the numbers
+}
+
+// Limit finds the one thing that would lift the score most: the video bitrate, the audio track or
+// the resolution's ceiling. It never changes the score.
+func (f File) Limit() Limit {
+	vm := f.videoMbps()
+	v, capped := f.videoNote(vm)
+	audioGain := 0.15 * (10 - f.audioNote()) // what perfect audio would add, out of 10
+	var videoGain float64                    // what 50% more video bitrate would add, out of 10
+	if !capped {
+		more, _ := f.videoNote(vm * 1.5)
+		videoGain = 0.85 * (more - v)
+	}
+	const worth = 0.2 // two points out of 100
+	switch {
+	case !capped && v < 9 && videoGain >= audioGain && videoGain >= worth:
+		target := math.Log(10)*f.refFor()/f.codecEff() + f.audioRate()
+		return Limit{
+			Head:  "Held back by its bitrate",
+			Short: "low bitrate",
+			Detail: fmt.Sprintf("%.1f Mb/s is low for %s %s. About %.0f Mb/s would score 90 on the video.",
+				f.TotalMbps(), resName(f.Res), codecName(f.Video), target),
+		}
+	case audioGain >= worth:
+		return Limit{
+			Head:  "Held back by its audio",
+			Short: "audio",
+			Detail: fmt.Sprintf("%s %s is the weak spot. Lossless audio would add about %d points.",
+				strings.ToUpper(f.Audio), f.Chans, int(math.Round(audioGain*10))),
+		}
+	case capped && f.Res < 2160:
+		return Limit{
+			Head:   "Held back by its resolution",
+			Short:  "resolution cap",
+			Detail: fmt.Sprintf("%s tops out at %d. Only a 4K file can score higher.", resName(f.Res), int(capNote[f.Res]*10)),
+		}
+	}
+	return Limit{Head: "Nothing holds it back", Short: "no weak spot", Detail: "Close to the best this film can score."}
+}
+
+func resName(res int) string {
+	if res >= 2160 {
+		return "4K"
+	}
+	return fmt.Sprintf("%dp", res)
+}
+
+func codecName(v string) string {
+	switch v {
+	case "h264":
+		return "H.264"
+	case "hevc":
+		return "HEVC"
+	}
+	return strings.ToUpper(v)
 }
 
 var (

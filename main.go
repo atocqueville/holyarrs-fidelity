@@ -1,4 +1,4 @@
-// Fidelity is a HolyArrs plugin that adds a page scoring every movie file out of 10.
+// Fidelity is a HolyArrs plugin that adds a page, a Home widget and a card on each movie page, scoring every movie file out of 100.
 package main
 
 import (
@@ -13,10 +13,12 @@ import (
 )
 
 const (
-	pagesPath = "/api/v1/plugin-hooks/pages"
-	pageID    = "fidelity"
-	pageFile  = "fidelity.html"
-	cacheTime = 10 * time.Minute
+	pagesPath    = "/api/v1/plugin-hooks/pages"
+	sectionsPath = "/api/v1/plugin-hooks/sections"
+	widgetPath   = "/api/v1/plugin-hooks/home-widget"
+	pageID       = "fidelity"
+	pageFile     = "fidelity.html"
+	cacheTime    = 10 * time.Minute
 )
 
 // job is what HolyArrs hands out on the pages hook.
@@ -76,30 +78,89 @@ func main() {
 		log.Print("stopping")
 		return
 	}
-	serve(ctx, client, NewCache(client, cacheTime))
+	cache := NewCache(client, cacheTime)
+	go keepWidget(ctx, client, cache)
+	go serveSections(ctx, client, cache)
+	serve(ctx, client, cache)
 	log.Print("stopping")
 }
 
 // serve declares the page, then answers page requests until stopped.
 func serve(ctx context.Context, c *Client, cache *Cache) {
-	declared := false
+	declare := func(ctx context.Context) error {
+		pages := []map[string]string{{"id": pageID, "title": "Library scores", "file": pageFile}}
+		if err := c.JSON(ctx, "PUT", pagesPath, pages, nil); err != nil {
+			return err
+		}
+		log.Print("page declared")
+		return nil
+	}
+	pollHook(ctx, c, pagesPath, declare, func(ctx context.Context, j job) map[string]any { return reply(ctx, cache, j) })
+}
+
+// serveSections answers title pages: the card with a movie's score and what holds it back.
+// HolyArrs waits two seconds for the answer, so this reads the last scan and never starts one.
+func serveSections(ctx context.Context, c *Client, cache *Cache) {
+	pollHook(ctx, c, sectionsPath, nil, func(ctx context.Context, j job) map[string]any {
+		out := map[string]any{"job": json.RawMessage(j.ID)}
+		var want struct {
+			TitleID int `json:"title_id"`
+		}
+		_ = json.Unmarshal(j.Payload, &want)
+		snap := cache.Peek()
+		if snap == nil {
+			out["error"] = "the library is not scored yet"
+			return out
+		}
+		row, ok := snap.FindRow(want.TitleID)
+		if !ok {
+			out["error"] = "no movie file to score"
+			return out
+		}
+		out["data"] = SectionCard(row)
+		return out
+	})
+}
+
+// keepWidget scans the library now and then, and puts the result on Home.
+func keepWidget(ctx context.Context, c *Client, cache *Cache) {
+	for ctx.Err() == nil {
+		wait := cacheTime
+		snap, err := cache.refresh(ctx, true)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Printf("could not read the library: %v", err)
+			}
+			wait = time.Minute
+		} else if err := c.JSON(ctx, "PUT", widgetPath, WidgetCard(snap), nil); err != nil && ctx.Err() == nil {
+			log.Printf("updating the Home widget failed: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
+}
+
+// pollHook asks HolyArrs for work on one hook until stopped and posts each answer. declare, when
+// not nil, runs first and again after any failure (HolyArrs may have restarted).
+func pollHook(ctx context.Context, c *Client, path string, declare func(context.Context) error, handle func(context.Context, job) map[string]any) {
+	declared := declare == nil
 	backoff := time.Second
 	for ctx.Err() == nil {
 		if !declared {
-			pages := []map[string]string{{"id": pageID, "title": "Library scores", "file": pageFile}}
-			if err := c.JSON(ctx, "PUT", pagesPath, pages, nil); err != nil {
-				log.Printf("declaring the page failed: %v", err)
+			if err := declare(ctx); err != nil {
+				log.Printf("declaring failed: %v", err)
 				sleep(ctx, &backoff)
 				continue
 			}
 			declared = true
-			log.Print("page declared")
 		}
-		code, body, err := c.Raw(ctx, "GET", pagesPath, nil)
+		code, body, err := c.Raw(ctx, "GET", path, nil)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("waiting for a request failed: %v", err)
-				declared = false // HolyArrs may have restarted
+				declared = declare == nil
 				sleep(ctx, &backoff)
 			}
 			continue
@@ -118,7 +179,9 @@ func serve(ctx context.Context, c *Client, cache *Cache) {
 			log.Printf("unreadable job: %v", err)
 			continue
 		}
-		reply(ctx, c, cache, j)
+		if err := c.JSON(ctx, "POST", path, handle(ctx, j), nil); err != nil {
+			log.Printf("answering failed: %v", err)
+		}
 	}
 }
 
@@ -131,7 +194,7 @@ type feedAnswer struct {
 }
 
 // reply answers one page request. HolyArrs asks with op "file" and {"path": "<file>"}.
-func reply(ctx context.Context, c *Client, cache *Cache, j job) {
+func reply(ctx context.Context, cache *Cache, j job) map[string]any {
 	log.Printf("page request: op=%q payload=%s", j.Op, truncate(string(j.Payload), 300))
 	var want struct {
 		Path string `json:"path"`
@@ -149,9 +212,7 @@ func reply(ctx context.Context, c *Client, cache *Cache, j job) {
 	} else {
 		out["data"] = feedAnswer{Status: 200, Type: "text/html; charset=utf-8", Body: page}
 	}
-	if err := c.JSON(ctx, "POST", pagesPath, out, nil); err != nil {
-		log.Printf("answering failed: %v", err)
-	}
+	return out
 }
 
 func sleep(ctx context.Context, d *time.Duration) {

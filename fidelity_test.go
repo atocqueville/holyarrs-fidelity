@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -140,5 +141,144 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	}
 	if !strings.Contains(string(out.Data.Body), "Old Film<span>1962</span>") || strings.Contains(string(out.Data.Body), ">Show<") {
 		t.Errorf("page body wrong: movie missing or series included")
+	}
+}
+
+func TestLimitPicksTheBiggestLever(t *testing.T) {
+	// A starved 1080p H.264 file with AC3: the bitrate is the problem, and the card says so.
+	low := File{1_700_000_000, 7200, 2023, 1080, "h264", "ac3", "5.1"}
+	if l := low.Limit(); l.Short != "low bitrate" || !strings.Contains(l.Detail, "Mb/s") {
+		t.Errorf("starved file: %+v", l)
+	}
+	// Plenty of bitrate but a lossy mono-ish track: audio is the weak spot.
+	aud := File{26_300_000_000, 6780, 2017, 1080, "h264", "aac", "2.0"}
+	if l := aud.Limit(); l.Short != "audio" {
+		t.Errorf("audio file: %+v", l)
+	}
+	// A 1080p remux with lossless sound is stopped only by the resolution.
+	cap := File{30_000_000_000, 7200, 2020, 1080, "h264", "truehd", "7.1"}
+	if l := cap.Limit(); l.Short != "resolution cap" {
+		t.Errorf("1080p remux: %+v", l)
+	}
+	// A 4K remux has nothing to gain.
+	top := File{60_000_000_000, 10000, 2023, 2160, "hevc", "truehd", "7.1"}
+	if l := top.Limit(); l.Short != "no weak spot" {
+		t.Errorf("4K remux: %+v", l)
+	}
+}
+
+func TestCardsFollowHolyArrsRules(t *testing.T) {
+	s := demoSnapshot()
+	for i := range s.Rows {
+		s.Rows[i].ID = i + 1
+	}
+	check := func(name string, c Card) {
+		if c.Title == "" || len(c.Rows) == 0 || len(c.Rows) > 20 {
+			t.Errorf("%s: bad card %+v", name, c)
+		}
+		for _, r := range c.Rows {
+			for _, x := range []string{r.Text, r.Sub} {
+				if strings.ContainsAny(x, "<>") || len([]rune(x)) > 200 {
+					t.Errorf("%s: text refused by HolyArrs: %q", name, x)
+				}
+			}
+			if r.Text == "" {
+				t.Errorf("%s: empty text", name)
+			}
+			if r.Link != "" && !regexp.MustCompile(`^/[a-z0-9][a-z0-9/_\-?=&.]*$`).MatchString(r.Link) {
+				t.Errorf("%s: link refused: %q", name, r.Link)
+			}
+		}
+		// HolyArrs refuses unknown fields, so only these four may ever appear.
+		b, _ := json.Marshal(c)
+		var generic struct {
+			Rows []map[string]any `json:"rows"`
+		}
+		_ = json.Unmarshal(b, &generic)
+		for _, row := range generic.Rows {
+			for k := range row {
+				if k != "text" && k != "sub" && k != "title_id" && k != "link" {
+					t.Errorf("%s: unknown field %q", name, k)
+				}
+			}
+		}
+	}
+	w := WidgetCard(s)
+	check("widget", w)
+	if len(w.Rows) != 1+widgetWorst+1 || w.Rows[1].TitleID == 0 {
+		t.Errorf("widget rows: %+v", w.Rows)
+	}
+	if r, ok := s.FindRow(3); !ok {
+		t.Fatal("row 3 not found")
+	} else {
+		sc := SectionCard(r)
+		check("section", sc)
+		if len(sc.Rows) != 2 || !strings.HasSuffix(sc.Rows[0].Text, "/ 100") {
+			t.Errorf("section: %+v", sc)
+		}
+	}
+	if _, ok := s.FindRow(0); ok {
+		t.Error("id 0 must never match")
+	}
+	check("empty widget", WidgetCard(&Snapshot{}))
+}
+
+func TestSectionsAndWidgetAgainstFakeHolyArrs(t *testing.T) {
+	var mu sync.Mutex
+	var widget, answer []byte
+	served := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"titles":[{"id":7,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100}]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	mux.HandleFunc("/api/v1/titles/7/copies", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"files":[{"State":"present","Role":"main","Size":6000000000,"ReleaseName":"Old.Film.1962.1080p","MediaInfo":{"width":1920,"height":1080,"audio_codec":"ac3","video_codec":"h264","audio_channels":"2.0","runtime_seconds":6000}}]}`)
+	})
+	mux.HandleFunc("/api/v1/plugin-hooks/home-widget", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		widget, _ = io.ReadAll(r.Body)
+	})
+	mux.HandleFunc("/api/v1/plugin-hooks/sections", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case "POST":
+			answer, _ = io.ReadAll(r.Body)
+		case "GET":
+			if !served && widget != nil { // ask once the first scan is done
+				served = true
+				io.WriteString(w, `{"id":"s1","op":"section","payload":{"title_id":7}}`)
+				return
+			}
+			w.WriteHeader(204)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c := NewClient(srv.URL, "tok", "")
+	cache := NewCache(c, time.Minute)
+	go keepWidget(ctx, c, cache)
+	go serveSections(ctx, c, cache)
+	for i := 0; i < 100; i++ {
+		mu.Lock()
+		done := answer != nil
+		mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(string(widget), "Library average") || !strings.Contains(string(widget), `"title_id":7`) {
+		t.Errorf("widget: %s", widget)
+	}
+	if !strings.Contains(string(answer), `"job":"s1"`) || !strings.Contains(string(answer), "/ 100") || !strings.Contains(string(answer), "Held back by") {
+		t.Errorf("section answer: %s", answer)
 	}
 }

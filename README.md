@@ -1,6 +1,10 @@
 # Fidelity
 
-A [HolyArrs](https://holyarrs.com) plugin that adds a **Fidelity** page. It scores every movie file in your library out of 100 and lists the lowest scores first, so you can decide which movies to upgrade next.
+A [HolyArrs](https://holyarrs.com) plugin that scores every movie file in your library out of 100, so you can decide which movies to upgrade next. It shows up in three places:
+
+- a **Fidelity** page under Plugins, with the lowest scores first,
+- a **widget on Home**: the library average and the five lowest scores,
+- a **card on each movie page**: its score and what holds it back.
 
 ![The Fidelity page in HolyArrs, listing the lowest-scoring movies first](docs/screenshot.webp)
 
@@ -15,11 +19,22 @@ The score looks at the file itself, not the release label:
 
 It is 85% video and 15% audio. A file still downloading is scored from its release name.
 
+## What holds a score back
+
+The card on a movie page names the one thing that would lift the score most, without changing the score:
+
+- **its bitrate**: the video is starved for its resolution and codec, with the bitrate that would score 90 on the video,
+- **its audio**: a lossy track is the weak spot, with the points a lossless one would add,
+- **its resolution**: a 1080p file tops out at 95, and only a 4K file can score higher,
+- or nothing, when the file is already close to the best the film can score.
+
 ## Permissions
 
 | Permission | Why |
 |---|---|
 | `pages.add` | Adds the Fidelity page under Plugins |
+| `pages.home-widget` | Shows the widget on Home |
+| `pages.title-section` | Shows the card on each movie page. HolyArrs tells the plugin which movie page is open, and the install screen says so |
 | `library.read` | Reads your movies and their files |
 | `downloads.read` | Scores files that are still downloading |
 
