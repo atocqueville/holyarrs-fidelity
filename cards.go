@@ -80,6 +80,6 @@ func WidgetCard(s *Snapshot) Card {
 	avg := int(math.Round(float64(sum) / float64(len(s.Rows))))
 	return Card{Title: "Fidelity", Rows: []CardRow{
 		{Text: fmt.Sprintf("%d / 100", avg), Sub: fmt.Sprintf("Library average · %d under %d", low, lowScore)},
-		{Text: "See all scores, lowest first", Link: pagePath},
+		{Text: "See all scores", Link: pagePath},
 	}}
 }
