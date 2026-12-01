@@ -64,7 +64,7 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 
 // WidgetCard is the Home widget: the library average and nothing else. HolyArrs draws a plugin's
 // card as plain text, in one style it picks, so the card stays as short as it can: the average
-// and how many movies are worth upgrading. The row opens the Fidelity page.
+// and how many movies are worth upgrading, then a link to the Fidelity page.
 func WidgetCard(s *Snapshot) Card {
 	if len(s.Rows) == 0 {
 		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No movie file to score yet"}}}
@@ -78,9 +78,8 @@ func WidgetCard(s *Snapshot) Card {
 		}
 	}
 	avg := int(math.Round(float64(sum) / float64(len(s.Rows))))
-	return Card{Title: "Fidelity", Rows: []CardRow{{
-		Text: fmt.Sprintf("%d / 100", avg),
-		Sub:  fmt.Sprintf("Library average · %d under %d", low, lowScore),
-		Link: pagePath,
-	}}}
+	return Card{Title: "Fidelity", Rows: []CardRow{
+		{Text: fmt.Sprintf("%d / 100", avg), Sub: fmt.Sprintf("Library average · %d under %d", low, lowScore)},
+		{Text: "See all scores, lowest first", Link: pagePath},
+	}}
 }

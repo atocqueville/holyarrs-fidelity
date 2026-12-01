@@ -205,8 +205,8 @@ func TestCardsFollowHolyArrsRules(t *testing.T) {
 	}
 	w := WidgetCard(s)
 	check("widget", w)
-	if len(w.Rows) != 1 || w.Rows[0].Link != pagePath || !strings.HasSuffix(w.Rows[0].Text, "/ 100") {
-		t.Errorf("widget should be one row with the average, linking to the page: %+v", w.Rows)
+	if len(w.Rows) != 2 || w.Rows[0].Link != "" || !strings.HasSuffix(w.Rows[0].Text, "/ 100") || w.Rows[1].Link != pagePath {
+		t.Errorf("widget should be the average, not a link, then a link to the page: %+v", w.Rows)
 	}
 	if r, ok := s.FindRow(3); !ok {
 		t.Fatal("row 3 not found")
