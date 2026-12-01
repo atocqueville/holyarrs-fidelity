@@ -47,6 +47,8 @@ go vet ./...
 go test ./...
 ```
 
+To try the plugin in a HolyArrs in developer mode, build it (`GOARCH=arm64 ./build-dev.sh` for an ARM server) and copy the two files in `build/fidelity/` to `<config folder>/plugins/_dev/fidelity/`. The script puts the icon in the copied manifest, because developer mode does not turn `icon_file` into an icon the way the release tools do.
+
 To preview the page with your real library, point it at your HolyArrs and give it an API key through the environment (never write the key in a file):
 
 ```sh
