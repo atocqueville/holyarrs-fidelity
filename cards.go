@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 )
 
@@ -23,9 +22,8 @@ type CardRow struct {
 }
 
 const (
-	pagePath    = "/plugins/" + pageID + "/" + pageID
-	widgetWorst = 5  // movies listed in the Home widget
-	lowScore    = 70 // below this a movie counts as worth upgrading
+	pagePath = "/plugins/" + pageID + "/" + pageID
+	lowScore = 70 // below this a movie counts as worth upgrading
 )
 
 func score100(note float64) int { return int(math.Round(note * 10)) }
@@ -64,12 +62,12 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 	return Row{}, false
 }
 
-// WidgetCard is the Home widget: the library average and the lowest scores.
+// WidgetCard is the Home widget: the library average and nothing else. HolyArrs draws a plugin's
+// card as plain text, in one style it picks, so the card stays as short as it can: the average
+// and how many movies are worth upgrading. The row opens the Fidelity page.
 func WidgetCard(s *Snapshot) Card {
-	c := Card{Title: "Fidelity", Rows: []CardRow{}}
 	if len(s.Rows) == 0 {
-		c.Rows = append(c.Rows, CardRow{Text: "No movie file to score yet"})
-		return c
+		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No movie file to score yet"}}}
 	}
 	sum, low := 0, 0
 	for _, r := range s.Rows {
@@ -80,24 +78,9 @@ func WidgetCard(s *Snapshot) Card {
 		}
 	}
 	avg := int(math.Round(float64(sum) / float64(len(s.Rows))))
-	c.Rows = append(c.Rows, CardRow{
-		Text: fmt.Sprintf("Library average: %d / 100", avg),
-		Sub:  fmt.Sprintf("%d movies scored, %d under %d", len(s.Rows), low, lowScore),
-	})
-	rows := append([]Row(nil), s.Rows...)
-	sort.SliceStable(rows, func(a, b int) bool { return rows[a].Note < rows[b].Note })
-	n := 0
-	for _, r := range rows {
-		if r.ID == 0 || n == widgetWorst {
-			continue
-		}
-		n++
-		c.Rows = append(c.Rows, CardRow{
-			Text:    clean(r.Film),
-			Sub:     fmt.Sprintf("%d / 100 · %s", score100(r.Note), r.Limit.Short),
-			TitleID: r.ID,
-		})
-	}
-	c.Rows = append(c.Rows, CardRow{Text: "Open the full list", Link: pagePath})
-	return c
+	return Card{Title: "Fidelity", Rows: []CardRow{{
+		Text: fmt.Sprintf("%d / 100", avg),
+		Sub:  fmt.Sprintf("Library average · %d under %d", low, lowScore),
+		Link: pagePath,
+	}}}
 }
