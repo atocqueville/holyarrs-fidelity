@@ -275,7 +275,7 @@ func TestSectionsAndWidgetAgainstFakeHolyArrs(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !strings.Contains(string(widget), "Library average") || !strings.Contains(string(widget), `"value"`) {
+	if !strings.Contains(string(widget), "library average") || !strings.Contains(string(widget), `"value"`) {
 		t.Errorf("widget: %s", widget)
 	}
 	if !strings.Contains(string(answer), `"job":"s1"`) || !strings.Contains(string(answer), "/ 100") || !strings.Contains(string(answer), "Held back by") {
