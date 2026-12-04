@@ -15,6 +15,7 @@ type Card struct {
 
 // CardRow is one line of a Card. Link is a page inside HolyArrs, TitleID opens a title.
 type CardRow struct {
+	Value   string `json:"value,omitempty"` // drawn as a big figure like the Home tiles (HolyArrs 1.3.19+)
 	Text    string `json:"text"`
 	Sub     string `json:"sub,omitempty"`
 	TitleID int    `json:"title_id,omitempty"`
@@ -44,7 +45,7 @@ func SectionCard(r Row) Card {
 		sub += " · estimated from the release name"
 	}
 	return Card{Title: "Fidelity", Rows: []CardRow{
-		{Text: fmt.Sprintf("%d / 100", score100(r.Note)), Sub: clean(sub)},
+		{Value: fmt.Sprint(score100(r.Note)), Text: "/ 100", Sub: clean(sub)},
 		{Text: clean(r.Limit.Head), Sub: clean(r.Limit.Detail)},
 	}}
 }
@@ -62,9 +63,8 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 	return Row{}, false
 }
 
-// WidgetCard is the Home widget: the library average and nothing else. HolyArrs draws a plugin's
-// card as plain text, in one style it picks, so the card stays as short as it can: the average
-// and how many movies are worth upgrading, then a link to the Fidelity page.
+// WidgetCard is the Home widget: two figures drawn like the Home tiles, the library average and
+// how many movies are worth upgrading, then a link to the Fidelity page.
 func WidgetCard(s *Snapshot) Card {
 	if len(s.Rows) == 0 {
 		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No movie file to score yet"}}}
@@ -79,7 +79,8 @@ func WidgetCard(s *Snapshot) Card {
 	}
 	avg := int(math.Round(float64(sum) / float64(len(s.Rows))))
 	return Card{Title: "Fidelity", Rows: []CardRow{
-		{Text: fmt.Sprintf("%d / 100", avg), Sub: fmt.Sprintf("Library average · %d under %d", low, lowScore)},
+		{Value: fmt.Sprint(avg), Text: "Library average", Sub: "out of 100"},
+		{Value: fmt.Sprint(low), Text: fmt.Sprintf("under %d", lowScore), Sub: "worth upgrading"},
 		{Text: "See all scores", Link: pagePath},
 	}}
 }

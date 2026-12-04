@@ -197,7 +197,7 @@ func TestCardsFollowHolyArrsRules(t *testing.T) {
 		_ = json.Unmarshal(b, &generic)
 		for _, row := range generic.Rows {
 			for k := range row {
-				if k != "text" && k != "sub" && k != "title_id" && k != "link" {
+				if k != "value" && k != "text" && k != "sub" && k != "title_id" && k != "link" {
 					t.Errorf("%s: unknown field %q", name, k)
 				}
 			}
@@ -205,15 +205,15 @@ func TestCardsFollowHolyArrsRules(t *testing.T) {
 	}
 	w := WidgetCard(s)
 	check("widget", w)
-	if len(w.Rows) != 2 || w.Rows[0].Link != "" || !strings.HasSuffix(w.Rows[0].Text, "/ 100") || w.Rows[1].Link != pagePath {
-		t.Errorf("widget should be the average, not a link, then a link to the page: %+v", w.Rows)
+	if len(w.Rows) != 3 || w.Rows[0].Value == "" || w.Rows[1].Value == "" || w.Rows[2].Link != pagePath {
+		t.Errorf("widget should be two figures then a link to the page: %+v", w.Rows)
 	}
 	if r, ok := s.FindRow(3); !ok {
 		t.Fatal("row 3 not found")
 	} else {
 		sc := SectionCard(r)
 		check("section", sc)
-		if len(sc.Rows) != 2 || !strings.HasSuffix(sc.Rows[0].Text, "/ 100") {
+		if len(sc.Rows) != 2 || sc.Rows[0].Value == "" || sc.Rows[0].Text != "/ 100" {
 			t.Errorf("section: %+v", sc)
 		}
 	}
@@ -262,8 +262,8 @@ func TestSectionsAndWidgetAgainstFakeHolyArrs(t *testing.T) {
 	defer cancel()
 	c := NewClient(srv.URL, "tok", "")
 	cache := NewCache(c, time.Minute)
-	go keepWidget(ctx, c, cache)
-	go serveSections(ctx, c, cache)
+	go keepWidget(ctx, c, cache, Options{Home: true, MoviePage: true})
+	go serveSections(ctx, c, cache, Options{Home: true, MoviePage: true})
 	for i := 0; i < 100; i++ {
 		mu.Lock()
 		done := answer != nil
@@ -275,10 +275,22 @@ func TestSectionsAndWidgetAgainstFakeHolyArrs(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !strings.Contains(string(widget), "Library average") || !strings.Contains(string(widget), "/ 100") {
+	if !strings.Contains(string(widget), "Library average") || !strings.Contains(string(widget), `"value"`) {
 		t.Errorf("widget: %s", widget)
 	}
 	if !strings.Contains(string(answer), `"job":"s1"`) || !strings.Contains(string(answer), "/ 100") || !strings.Contains(string(answer), "Held back by") {
 		t.Errorf("section answer: %s", answer)
+	}
+}
+
+func TestOptions(t *testing.T) {
+	t.Setenv("HOLYARRS_PLUGIN_SETTING_SHOW_HOME", "")
+	t.Setenv("HOLYARRS_PLUGIN_SETTING_SHOW_MOVIE_PAGE", "")
+	if o := LoadOptions(); !o.Home || !o.MoviePage {
+		t.Errorf("both cards should be on by default: %+v", o)
+	}
+	t.Setenv("HOLYARRS_PLUGIN_SETTING_SHOW_MOVIE_PAGE", "false")
+	if o := LoadOptions(); !o.Home || o.MoviePage {
+		t.Errorf("only the movie page card should be off: %+v", o)
 	}
 }

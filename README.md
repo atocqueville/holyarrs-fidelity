@@ -3,7 +3,7 @@
 A [HolyArrs](https://holyarrs.com) plugin that scores every movie file in your library out of 100, so you can decide which movies to upgrade next. It shows up in three places:
 
 - a **Fidelity** page under Plugins, with the lowest scores first,
-- a **card on Home**: the library average, and how many movies are under 70, with a link to the page,
+- a **card on Home**: the library average and how many movies are under 70, drawn as two figures like the Home tiles, with a link to the page,
 - a **card on each movie page**: its score and what holds it back.
 
 ![The Fidelity page in HolyArrs, listing the lowest-scoring movies first](docs/screenshot.webp)
@@ -38,7 +38,13 @@ The card on a movie page names the one thing that would lift the score most, wit
 | `library.read` | Reads your movies and their files |
 | `downloads.read` | Scores files that are still downloading |
 
-The plugin only reads. It calls no outside website and has no settings.
+The plugin only reads. It calls no outside website.
+
+## Settings
+
+Two switches, both on by default, in the plugin's settings on the Plugins page: **Card on Home** and **Card on each movie page**. Turn one off to hide that card. Saving restarts the plugin, and a Home card shown earlier can stay until it does.
+
+Needs HolyArrs 1.3.19 or newer, the first version that draws a card row as a figure.
 
 ## Develop
 
