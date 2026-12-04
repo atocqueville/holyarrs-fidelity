@@ -3,7 +3,7 @@
 A [HolyArrs](https://holyarrs.com) plugin that scores every movie file in your library out of 100, so you can decide which movies to upgrade next. It shows up in three places:
 
 - a **Fidelity** page under Plugins, with the lowest scores first,
-- a **card on Home**: the library average and how many movies are under 70, drawn as two figures like the Home tiles, with a link to the page,
+- a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and how many movies are under 70 under it,
 - a **card on each movie page**: its score and what holds it back.
 
 ![The Fidelity page in HolyArrs, listing the lowest-scoring movies first](docs/screenshot.webp)

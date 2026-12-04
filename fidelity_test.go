@@ -205,8 +205,8 @@ func TestCardsFollowHolyArrsRules(t *testing.T) {
 	}
 	w := WidgetCard(s)
 	check("widget", w)
-	if len(w.Rows) != 3 || w.Rows[0].Value == "" || w.Rows[1].Value == "" || w.Rows[2].Link != pagePath {
-		t.Errorf("widget should be two figures then a link to the page: %+v", w.Rows)
+	if len(w.Rows) != 1 || w.Rows[0].Value == "" || w.Rows[0].Link != pagePath || w.Rows[0].Sub == "" {
+		t.Errorf("widget should be one figure that links to the page, with a sub line: %+v", w.Rows)
 	}
 	if r, ok := s.FindRow(3); !ok {
 		t.Fatal("row 3 not found")

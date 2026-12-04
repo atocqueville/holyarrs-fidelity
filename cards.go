@@ -63,8 +63,8 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 	return Row{}, false
 }
 
-// WidgetCard is the Home widget: two figures drawn like the Home tiles, the library average and
-// how many movies are worth upgrading, then a link to the Fidelity page.
+// WidgetCard is the Home widget: the library average as one figure drawn like a Home tile, which
+// is also the link to the Fidelity page, and under it how many movies are worth upgrading.
 func WidgetCard(s *Snapshot) Card {
 	if len(s.Rows) == 0 {
 		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No movie file to score yet"}}}
@@ -78,9 +78,15 @@ func WidgetCard(s *Snapshot) Card {
 		}
 	}
 	avg := int(math.Round(float64(sum) / float64(len(s.Rows))))
+	sub := "Nothing to upgrade"
+	switch low {
+	case 0:
+	case 1:
+		sub = fmt.Sprintf("1 movie under %d could be upgraded", lowScore)
+	default:
+		sub = fmt.Sprintf("%d movies under %d could be upgraded", low, lowScore)
+	}
 	return Card{Title: "Fidelity", Rows: []CardRow{
-		{Value: fmt.Sprint(avg), Text: "Library average", Sub: "out of 100"},
-		{Value: fmt.Sprint(low), Text: fmt.Sprintf("under %d", lowScore), Sub: "worth upgrading"},
-		{Text: "See all scores", Link: pagePath},
+		{Value: fmt.Sprint(avg), Text: "/ 100 · library average", Sub: sub, Link: pagePath},
 	}}
 }
