@@ -325,6 +325,7 @@ func TestManifest(t *testing.T) {
 	var m struct {
 		Version  string `json:"version"`
 		MinApp   string `json:"min_app_version"`
+		WhatsNew string `json:"whats_new"`
 		Settings []struct {
 			Key, Type string
 			Default   any
@@ -335,6 +336,9 @@ func TestManifest(t *testing.T) {
 	}
 	if m.MinApp != "1.3.28" {
 		t.Errorf("min_app_version should be 1.3.28 (plugin pages fill the window), got %q", m.MinApp)
+	}
+	if n := len([]rune(m.WhatsNew)); n > 300 { // the catalog check refuses a longer one
+		t.Errorf("whats_new is %d characters, the most is 300", n)
 	}
 	keys := map[string]bool{}
 	for _, s := range m.Settings {
