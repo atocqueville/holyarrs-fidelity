@@ -33,7 +33,7 @@ color-scheme:light}
 --accent:#ff453a;--ok:#30d158;--wait:#ffb340;--fail:#ff6961;
 color-scheme:dark}}
 *{box-sizing:border-box}
-:root{--px:clamp(16px,3vw,32px)}
+:root{--px:clamp(16px,3vw,32px);--title-w:34ch}
 body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:0 var(--px) 48px}
 .upd{margin-left:auto;color:var(--text-muted);font-size:13px;white-space:nowrap}
 @media(max-width:1000px){.upd{display:none}}
@@ -47,7 +47,7 @@ body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter
 .pill select{cursor:pointer;padding-right:4px}
 .pill:focus-within{border-color:var(--text-faint)}
 .count{color:var(--text-muted);font-size:13px;white-space:nowrap;background:var(--surface-2);border-radius:var(--r-btn);padding:3px 8px}
-.card{overflow:clip;border-radius:var(--r-card);background:var(--surface-1);box-shadow:0 0 0 1px var(--line)}
+.card{overflow-x:auto;overflow-y:hidden;border-radius:var(--r-card);background:var(--surface-1);box-shadow:0 0 0 1px var(--line)}
 table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 th{background:var(--surface-1);border-bottom:1px solid var(--line);padding:0;text-align:left;white-space:nowrap}
 th button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;padding:12px 14px;color:var(--text-muted);font:600 13px/1.35 var(--font);cursor:pointer}
@@ -56,13 +56,17 @@ th.n button{justify-content:flex-end}
 th .arrow{color:var(--accent);font-size:12px;visibility:hidden}
 th[aria-sort] .arrow{visibility:visible}
 th[aria-sort] button{color:var(--text)}
-td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
 tbody tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:var(--surface-2)}
 td.n{text-align:right;white-space:nowrap}
 td.film{font-weight:600;font-size:15px}
-td.film span{color:var(--text-muted);font-weight:400;margin-left:6px}
-td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16ch}
+/* One line per row. A long title is cut with an ellipsis (the year stays), as is the reason in the last column. */
+.ft{display:flex;align-items:baseline;gap:6px;max-width:var(--title-w)}
+.ft .t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ft .y{flex:none;color:var(--text-muted);font-weight:400}
+td.why{width:100%;max-width:0;min-width:14ch;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted)}
+td.why b{color:var(--text);font-weight:500;margin-right:8px}
 .score{display:inline-block;min-width:3.2ch;text-align:center;border-radius:var(--r-pill);padding:2px 9px;font-weight:700;background:var(--surface-2)}
 .low{color:var(--fail)}.mid{color:var(--wait)}.hi{color:var(--ok)}
 .empty{display:none;text-align:center;color:var(--text-muted);padding:28px}
@@ -107,17 +111,17 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <th data-k="s" class="hide-phone"><button type="button">Audio <span class="arrow">↑</span></button></th>
 <th data-k="n" class="n hide-phone"><button type="button">Mbit/s <span class="arrow">↑</span></button></th>
 <th data-k="n" class="n"><button type="button">Size <span class="arrow">↑</span></button></th>
-<th data-k="s" class="hide-phone"><button type="button">File <span class="arrow">↑</span></button></th>
+<th data-k="s" class="hide-phone"><button type="button">What holds it back <span class="arrow">↑</span></button></th>
 </tr></thead><tbody>
 {{range .Rows}}<tr data-res="{{.Res}}" data-video="{{.Video}}" data-audio="{{.Audio}}">
-<td class="film" data-v="{{.Name}}">{{.Name}}<span>{{.Year}}</span></td>
+<td class="film" data-v="{{.Name}}"><div class="ft"><span class="t" title="{{.Name}}">{{.Name}}</span><span class="y">{{.Year}}</span></div></td>
 <td class="n" data-v="{{.Score}}"><span class="score {{cls .Note}}">{{.Score}}</span></td>
 <td class="n" data-v="{{.Res}}">{{.ResLabel}}</td>
 <td class="hide-phone" data-v="{{vlabel .Video}}">{{vlabel .Video}}</td>
 <td class="hide-phone" data-v="{{alabel .Audio}}">{{alabel .Audio}} {{.Chans}}</td>
 <td class="n hide-phone" data-v="{{.Mbps}}">{{printf "%.1f" .Mbps}}</td>
 <td class="n" data-v="{{.GB}}">{{printf "%.1f" .GB}} GB</td>
-<td class="rel hide-phone" data-v="{{.Release}}">{{.Release}}{{if .Estimated}} (downloading){{end}}</td>
+<td class="why hide-phone" data-v="{{.Limit.Short}}" title="{{.Limit.Head}}. {{.Limit.Detail}}"><b>{{.Limit.Head}}</b>{{.Limit.Detail}}</td>
 </tr>
 {{end}}</tbody></table>
 <div class="empty" id="empty">No movie matches.</div></div>

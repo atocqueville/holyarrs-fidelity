@@ -139,7 +139,7 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	if err := json.Unmarshal(answered, &out); err != nil || out.Job != "j1" {
 		t.Fatalf("bad answer %s (%v)", answered, err)
 	}
-	if !strings.Contains(string(out.Data.Body), "Old Film<span>1962</span>") || strings.Contains(string(out.Data.Body), ">Show<") {
+	if !strings.Contains(string(out.Data.Body), `title="Old Film">Old Film</span><span class="y">1962</span>`) || strings.Contains(string(out.Data.Body), ">Show<") {
 		t.Errorf("page body wrong: movie missing or series included")
 	}
 }
