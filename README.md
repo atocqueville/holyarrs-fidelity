@@ -2,11 +2,11 @@
 
 A [HolyArrs](https://holyarrs.com) plugin that scores every movie file in your library out of 100, so you can decide which movies to upgrade next. It shows up in three places:
 
-- a **Fidelity** page under Plugins, with the lowest scores first,
-- a **card on Home**: the library average, and how many movies are under 70, with a link to the page,
+- a **Fidelity** page, opened from the plugin's card on the Plugins page, with the lowest scores first,
+- a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and how many movies are under 70 under it,
 - a **card on each movie page**: its score and what holds it back.
 
-![The Fidelity page in HolyArrs, listing the lowest-scoring movies first](docs/screenshot.webp)
+![The Fidelity page in HolyArrs: search and filters, then the movies with the lowest scores first and what holds each score back](docs/screenshot.png)
 
 ## What the score means
 
@@ -32,13 +32,19 @@ The card on a movie page names the one thing that would lift the score most, wit
 
 | Permission | Why |
 |---|---|
-| `pages.add` | Adds the Fidelity page under Plugins |
+| `pages.add` | Adds the Fidelity page, which opens from the plugin's card on the Plugins page |
 | `pages.home-widget` | Shows the card on Home |
 | `pages.title-section` | Shows the card on each movie page. HolyArrs tells the plugin which movie page is open, and the install screen says so |
 | `library.read` | Reads your movies and their files |
 | `downloads.read` | Scores files that are still downloading |
 
-The plugin only reads. It calls no outside website and has no settings.
+The plugin only reads. It calls no outside website.
+
+## Settings
+
+Two switches, both on by default, in the plugin's settings on the Plugins page: **Card on Home** and **Card on each movie page**. Turn one off to hide that card. Saving restarts the plugin, and a Home card shown earlier can stay until it does.
+
+Needs HolyArrs 1.3.28 or newer: it draws a card row as a figure (1.3.19) and lets a plugin page fill the window under the top bar (1.3.28).
 
 ## Develop
 

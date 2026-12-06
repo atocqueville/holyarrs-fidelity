@@ -79,8 +79,10 @@ func main() {
 		return
 	}
 	cache := NewCache(client, cacheTime)
-	go keepWidget(ctx, client, cache)
-	go serveSections(ctx, client, cache)
+	opts := LoadOptions()
+	log.Printf("cards: Home %v, movie page %v", opts.Home, opts.MoviePage)
+	go keepWidget(ctx, client, cache, opts)
+	go serveSections(ctx, client, cache, opts)
 	serve(ctx, client, cache)
 	log.Print("stopping")
 }
@@ -100,13 +102,17 @@ func serve(ctx context.Context, c *Client, cache *Cache) {
 
 // serveSections answers title pages: the card with a movie's score and what holds it back.
 // HolyArrs waits two seconds for the answer, so this reads the last scan and never starts one.
-func serveSections(ctx context.Context, c *Client, cache *Cache) {
+func serveSections(ctx context.Context, c *Client, cache *Cache, opts Options) {
 	pollHook(ctx, c, sectionsPath, nil, func(ctx context.Context, j job) map[string]any {
 		out := map[string]any{"job": json.RawMessage(j.ID)}
 		var want struct {
 			TitleID int `json:"title_id"`
 		}
 		_ = json.Unmarshal(j.Payload, &want)
+		if !opts.MoviePage {
+			out["error"] = "the movie page card is turned off in the plugin settings"
+			return out
+		}
 		snap := cache.Peek()
 		if snap == nil {
 			out["error"] = "the library is not scored yet"
@@ -123,7 +129,7 @@ func serveSections(ctx context.Context, c *Client, cache *Cache) {
 }
 
 // keepWidget scans the library now and then, and puts the result on Home.
-func keepWidget(ctx context.Context, c *Client, cache *Cache) {
+func keepWidget(ctx context.Context, c *Client, cache *Cache, opts Options) {
 	for ctx.Err() == nil {
 		wait := cacheTime
 		snap, err := cache.refresh(ctx, true)
@@ -132,6 +138,8 @@ func keepWidget(ctx context.Context, c *Client, cache *Cache) {
 				log.Printf("could not read the library: %v", err)
 			}
 			wait = time.Minute
+		} else if !opts.Home {
+			// nothing to show on Home; the scan still runs so the page stays warm
 		} else if err := c.JSON(ctx, "PUT", widgetPath, WidgetCard(snap), nil); err != nil && ctx.Err() == nil {
 			log.Printf("updating the Home widget failed: %v", err)
 		}

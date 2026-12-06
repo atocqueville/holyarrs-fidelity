@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -139,7 +140,7 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	if err := json.Unmarshal(answered, &out); err != nil || out.Job != "j1" {
 		t.Fatalf("bad answer %s (%v)", answered, err)
 	}
-	if !strings.Contains(string(out.Data.Body), "Old Film<span>1962</span>") || strings.Contains(string(out.Data.Body), ">Show<") {
+	if !strings.Contains(string(out.Data.Body), `title="Old Film">Old Film</span><span class="y">1962</span>`) || strings.Contains(string(out.Data.Body), ">Show<") {
 		t.Errorf("page body wrong: movie missing or series included")
 	}
 }
@@ -197,7 +198,7 @@ func TestCardsFollowHolyArrsRules(t *testing.T) {
 		_ = json.Unmarshal(b, &generic)
 		for _, row := range generic.Rows {
 			for k := range row {
-				if k != "text" && k != "sub" && k != "title_id" && k != "link" {
+				if k != "value" && k != "text" && k != "sub" && k != "title_id" && k != "link" {
 					t.Errorf("%s: unknown field %q", name, k)
 				}
 			}
@@ -205,15 +206,15 @@ func TestCardsFollowHolyArrsRules(t *testing.T) {
 	}
 	w := WidgetCard(s)
 	check("widget", w)
-	if len(w.Rows) != 2 || w.Rows[0].Link != "" || !strings.HasSuffix(w.Rows[0].Text, "/ 100") || w.Rows[1].Link != pagePath {
-		t.Errorf("widget should be the average, not a link, then a link to the page: %+v", w.Rows)
+	if len(w.Rows) != 1 || w.Rows[0].Value == "" || w.Rows[0].Link != pagePath || w.Rows[0].Sub == "" {
+		t.Errorf("widget should be one figure that links to the page, with a sub line: %+v", w.Rows)
 	}
 	if r, ok := s.FindRow(3); !ok {
 		t.Fatal("row 3 not found")
 	} else {
 		sc := SectionCard(r)
 		check("section", sc)
-		if len(sc.Rows) != 2 || !strings.HasSuffix(sc.Rows[0].Text, "/ 100") {
+		if len(sc.Rows) != 2 || sc.Rows[0].Value == "" || sc.Rows[0].Text != "/ 100" {
 			t.Errorf("section: %+v", sc)
 		}
 	}
@@ -262,8 +263,8 @@ func TestSectionsAndWidgetAgainstFakeHolyArrs(t *testing.T) {
 	defer cancel()
 	c := NewClient(srv.URL, "tok", "")
 	cache := NewCache(c, time.Minute)
-	go keepWidget(ctx, c, cache)
-	go serveSections(ctx, c, cache)
+	go keepWidget(ctx, c, cache, Options{Home: true, MoviePage: true})
+	go serveSections(ctx, c, cache, Options{Home: true, MoviePage: true})
 	for i := 0; i < 100; i++ {
 		mu.Lock()
 		done := answer != nil
@@ -275,10 +276,76 @@ func TestSectionsAndWidgetAgainstFakeHolyArrs(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !strings.Contains(string(widget), "Library average") || !strings.Contains(string(widget), "/ 100") {
+	if !strings.Contains(string(widget), "library average") || !strings.Contains(string(widget), `"value"`) {
 		t.Errorf("widget: %s", widget)
 	}
 	if !strings.Contains(string(answer), `"job":"s1"`) || !strings.Contains(string(answer), "/ 100") || !strings.Contains(string(answer), "Held back by") {
 		t.Errorf("section answer: %s", answer)
+	}
+}
+
+func TestOptions(t *testing.T) {
+	t.Setenv("HOLYARRS_PLUGIN_SETTING_SHOW_HOME", "")
+	t.Setenv("HOLYARRS_PLUGIN_SETTING_SHOW_MOVIE_PAGE", "")
+	if o := LoadOptions(); !o.Home || !o.MoviePage {
+		t.Errorf("both cards should be on by default: %+v", o)
+	}
+	t.Setenv("HOLYARRS_PLUGIN_SETTING_SHOW_MOVIE_PAGE", "false")
+	if o := LoadOptions(); !o.Home || o.MoviePage {
+		t.Errorf("only the movie page card should be off: %+v", o)
+	}
+}
+
+func TestFilterOptionsFollowTheLibrary(t *testing.T) {
+	rows := []pageRow{
+		{Row: Row{Res: 1080, Video: "h264", Audio: "ac3"}, ResLabel: "1080p"},
+		{Row: Row{Res: 2160, Video: "hevc", Audio: "eac3"}, ResLabel: "4K"},
+		{Row: Row{Res: 1080, Video: "hevc", Audio: "ac3"}, ResLabel: "1080p"},
+		{Row: Row{Res: 1080, Video: "hevc", Audio: ""}, ResLabel: "1080p"},
+	}
+	res, video, audio := options(rows)
+	if len(res) != 2 || res[0].Label != "4K" || res[1].Label != "1080p" || res[1].N != 3 {
+		t.Errorf("resolutions should be the ones present, highest first: %+v", res)
+	}
+	if len(video) != 2 || video[0].Label != "HEVC" || video[0].N != 3 {
+		t.Errorf("video codecs should be the ones present, most common first: %+v", video)
+	}
+	if len(audio) != 2 || audio[0].Value != "ac3" || audio[0].N != 2 {
+		t.Errorf("audio codecs should skip an empty one: %+v", audio)
+	}
+}
+
+// The manifest is what HolyArrs reads: its settings must be the ones the plugin looks up, and it
+// must ask for the HolyArrs version the page and the cards were built for.
+func TestManifest(t *testing.T) {
+	b, err := os.ReadFile("holyarrs-plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Version  string `json:"version"`
+		MinApp   string `json:"min_app_version"`
+		Settings []struct {
+			Key, Type string
+			Default   any
+		} `json:"settings"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.MinApp != "1.3.28" {
+		t.Errorf("min_app_version should be 1.3.28 (plugin pages fill the window), got %q", m.MinApp)
+	}
+	keys := map[string]bool{}
+	for _, s := range m.Settings {
+		keys[s.Key] = true
+		if s.Type != "toggle" || s.Default != true {
+			t.Errorf("setting %q should be a toggle that is on by default: %+v", s.Key, s)
+		}
+	}
+	for _, want := range []string{"show_home", "show_movie_page"} {
+		if !keys[want] {
+			t.Errorf("manifest has no setting %q, which LoadOptions reads", want)
+		}
 	}
 }
