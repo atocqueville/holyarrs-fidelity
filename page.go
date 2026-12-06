@@ -33,11 +33,13 @@ color-scheme:light}
 --accent:#ff453a;--ok:#30d158;--wait:#ffb340;--fail:#ff6961;
 color-scheme:dark}}
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:24px clamp(16px,3vw,32px) 48px}
-.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:0 0 16px}
-h1{font:700 28px/1.15 var(--font);letter-spacing:-.02em;margin:0}
-.upd{color:var(--text-muted)}
-.bar{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+:root{--px:clamp(16px,3vw,32px)}
+body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:0 var(--px) 48px}
+.upd{margin-left:auto;color:var(--text-muted);font-size:13px;white-space:nowrap}
+@media(max-width:1000px){.upd{display:none}}
+/* The search and filters stay under the top bar while the table scrolls, like the Films page. */
+.bar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 calc(-1*var(--px)) 4px;padding:16px var(--px);background:var(--bg);border-bottom:1px solid transparent;transition:border-color .15s}
+.bar.stuck{border-bottom-color:var(--line)}
 .pill{display:flex;align-items:center;gap:8px;background:var(--surface-1);border:1px solid var(--line-strong);border-radius:var(--r-panel);padding:0 14px;height:44px}
 .pill svg{width:16px;height:16px;flex:none;stroke:var(--text-muted);fill:none;stroke-width:2;stroke-linecap:round}
 .pill input,.pill select{background:transparent;color:var(--text);border:0;outline:0;font:inherit;min-width:0}
@@ -47,7 +49,7 @@ h1{font:700 28px/1.15 var(--font);letter-spacing:-.02em;margin:0}
 .count{color:var(--text-muted);font-size:13px;white-space:nowrap;background:var(--surface-2);border-radius:var(--r-btn);padding:3px 8px}
 .card{overflow:clip;border-radius:var(--r-card);background:var(--surface-1);box-shadow:0 0 0 1px var(--line)}
 table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
-th{position:sticky;top:0;z-index:1;background:var(--surface-1);border-bottom:1px solid var(--line);padding:0;text-align:left;white-space:nowrap}
+th{background:var(--surface-1);border-bottom:1px solid var(--line);padding:0;text-align:left;white-space:nowrap}
 th button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;padding:12px 14px;color:var(--text-muted);font:600 13px/1.35 var(--font);cursor:pointer}
 th button:hover{color:var(--text)}th button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 th.n button{justify-content:flex-end}
@@ -81,12 +83,12 @@ td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16c
 .kv td:last-child{text-align:right;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 @media(max-width:767px){.hide-phone{display:none}}
 </style></head><body>
-<div class="top"><h1>Fidelity</h1><span class="upd">Updated {{.At}}</span></div>
 <div class="bar">
 <label class="pill"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
 <input id="q" type="search" placeholder="Search movies" aria-label="Search movies"><span class="count" id="count">{{.Count}} movies</span></label>
 <label class="pill"><select id="r" aria-label="Resolution"><option value="">All resolutions</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p or less</option></select></label>
 <label class="pill"><select id="m" aria-label="Score"><option value="">Any score</option><option value="50">Below 50</option><option value="60">Below 60</option><option value="70">Below 70</option><option value="80">Below 80</option></select></label>
+<span class="upd">Updated {{.At}}</span>
 </div>
 <div class="card"><table id="t"><thead><tr>
 <th data-k="s" aria-sort="ascending"><button type="button">Movie <span class="arrow">↑</span></button></th>
@@ -148,6 +150,9 @@ Array.prototype.forEach.call(ths,function(th,c){th.querySelector('button').oncli
 var asc=th.getAttribute('aria-sort')==='ascending'?false:th.getAttribute('aria-sort')==='descending'?true:(th.dataset.k==='s'||c===1);
 sortBy(c,asc);};});
 sortBy(1,true);
+var bar=document.querySelector('.bar');
+function stick(){bar.classList.toggle('stuck',window.scrollY>0);}
+window.addEventListener('scroll',stick,{passive:true});stick();
 })();
 </script>
 </body></html>
