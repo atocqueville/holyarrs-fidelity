@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The look follows HolyArrs itself: its design tokens (colours, radii, type) and its table
@@ -35,15 +36,18 @@ color-scheme:dark}}
 *{box-sizing:border-box}
 :root{--px:clamp(16px,3vw,32px);--title-w:26ch}
 body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:0 var(--px) 48px}
-.upd{margin-left:auto;color:var(--text-muted);font-size:13px;white-space:nowrap}
-@media(max-width:1000px){.upd{display:none}}
+.upd{flex:none;margin-left:auto;color:var(--text-muted);font-size:13px;white-space:nowrap}
+@media(max-width:1250px){.upd{display:none}}
 /* The search and filters stay under the top bar while the table scrolls, like the Films page. */
-.bar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 calc(-1*var(--px)) 4px;padding:16px var(--px);background:var(--bg);border-bottom:1px solid transparent;transition:border-color .15s}
+.bar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:nowrap;align-items:center;gap:10px;margin:0 calc(-1*var(--px)) 4px;padding:16px var(--px);background:var(--bg);border-bottom:1px solid transparent;transition:border-color .15s}
 .bar.stuck{border-bottom-color:var(--line)}
 .pill{display:flex;align-items:center;gap:8px;background:var(--surface-1);border:1px solid var(--line-strong);border-radius:var(--r-panel);padding:0 14px;height:44px}
 .pill svg{width:16px;height:16px;flex:none;stroke:var(--text-muted);fill:none;stroke-width:2;stroke-linecap:round}
 .pill input,.pill select{background:transparent;color:var(--text);border:0;outline:0;font:inherit;min-width:0}
-.pill input{width:min(30ch,48vw)}
+.pill.find{flex:1 1 0;min-width:150px}
+.pill.find input{flex:1;width:0;min-width:0}
+.pill:not(.find),.info{flex:none}
+@media(max-width:767px){.bar{flex-wrap:wrap}.pill.find{flex-basis:100%}}
 .pill select{cursor:pointer;padding-right:4px}
 .pill:focus-within{border-color:var(--text-faint)}
 .count{color:var(--text-muted);font-size:13px;white-space:nowrap;background:var(--surface-2);border-radius:var(--r-btn);padding:3px 8px}
@@ -70,7 +74,7 @@ td.why b{color:var(--text);font-weight:500;margin-right:8px}
 .score{display:inline-block;min-width:3.2ch;margin-left:-9px;text-align:left;border-radius:var(--r-pill);padding:2px 9px;font-weight:700;background:var(--surface-2)}
 .low{color:var(--fail)}.mid{color:var(--wait)}.hi{color:var(--ok)}
 .empty{display:none;text-align:center;color:var(--text-muted);padding:28px}
-dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;border:0;border-radius:var(--r-panel);background:var(--surface-1);color:var(--text);box-shadow:0 0 0 1px var(--line-strong),0 24px 60px rgb(0 0 0/40%);padding:20px 22px 22px}
+dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow-x:hidden;overflow-y:auto;border:0;border-radius:var(--r-panel);background:var(--surface-1);color:var(--text);box-shadow:0 0 0 1px var(--line-strong),0 24px 60px rgb(0 0 0/40%);padding:20px 22px 22px}
 dialog::backdrop{background:rgb(0 0 0/55%)}
 .mh{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 6px}
 #how h2{font:700 18px/1.2 var(--font);letter-spacing:-.01em;margin:0}
@@ -83,6 +87,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 .info svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
+.foot{margin:14px 0 0;color:var(--text-muted);font-size:12px}
 .blk{background:var(--surface-2);border-radius:var(--r-btn);padding:12px 14px;min-width:0}
 .blk h3{font:600 13px/1.3 var(--font);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
 .blk h3 i{font-style:normal;color:var(--text-muted);font-weight:500}
@@ -90,18 +95,18 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 .blk p{margin:8px 0 0;color:var(--text-muted);font-size:12px;line-height:1.5}
 .kv{width:100%;border-collapse:collapse;font-size:13px}
 .blk .kv{margin-top:10px}
-.kv td{padding:3px 0;border:0;background:none!important;color:var(--text-muted)}
-.kv td:last-child{text-align:right;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.kv td{padding:3px 0;border:0;background:none!important;color:var(--text-muted);white-space:normal}
+.kv td:last-child{white-space:nowrap;padding-left:12px;text-align:right;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 @media(max-width:767px){.hide-phone{display:none}}
 </style></head><body>
 <div class="bar">
-<label class="pill"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<label class="pill find"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
 <input id="q" type="search" placeholder="Search movies" aria-label="Search movies"><span class="count" id="count">{{.Count}} movies</span></label>
 <label class="pill"><select id="r" aria-label="Resolution"><option value="">All resolutions</option>{{range .Res}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
 <label class="pill"><select id="v" aria-label="Video codec"><option value="">All video codecs</option>{{range .Video}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
 <label class="pill"><select id="a" aria-label="Audio codec"><option value="">All audio codecs</option>{{range .Audio}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
 <button type="button" class="info" id="open" aria-label="How the score is calculated" title="How the score is calculated"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
-<span class="upd">Updated {{.At}}</span>
+<span class="upd">Updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></span>
 </div>
 <div class="card"><table id="t"><thead><tr>
 <th data-k="s" aria-sort="ascending"><button type="button">Movie <span class="arrow">↑</span></button></th>
@@ -139,6 +144,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <table class="kv"><tr><td>Lossless (TRUEHD, DTS-HD, FLAC)</td><td>100</td></tr><tr><td>EAC3</td><td>85</td></tr><tr><td>DTS, OPUS</td><td>80</td></tr><tr><td>AC3</td><td>75</td></tr><tr><td>AAC</td><td>70</td></tr><tr><td>Other</td><td>65</td></tr></table>
 <p>7.1 adds 5. Lossy stereo scores 60 (75 up to 1980), mono 40 (70 up to 1950).</p></div>
 </div>
+<p class="foot">Scores updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></p>
 </dialog>
 <script>
 (function(){
@@ -163,6 +169,8 @@ Array.prototype.forEach.call(ths,function(th,c){th.querySelector('button').oncli
 var asc=th.getAttribute('aria-sort')==='ascending'?false:th.getAttribute('aria-sort')==='descending'?true:(th.dataset.k==='s'||c===1);
 sortBy(c,asc);};});
 sortBy(1,true);
+Array.prototype.forEach.call(document.querySelectorAll('time.ts'),function(e){var d=new Date(e.getAttribute('datetime'));
+if(!isNaN(d))e.textContent=d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});});
 var dlg=document.getElementById('how');
 document.getElementById('open').onclick=function(){dlg.showModal();};
 document.getElementById('close').onclick=function(){dlg.close();};
@@ -223,7 +231,7 @@ func RenderPage(s *Snapshot) ([]byte, error) {
 	res, video, audio := options(rows)
 	var buf bytes.Buffer
 	err := pageTmpl.Execute(&buf, map[string]any{
-		"At": s.At.Format("2006-01-02 15:04 UTC"), "Count": len(rows), "Rows": rows,
+		"At": s.At.Format("2006-01-02 15:04 UTC"), "AtISO": s.At.UTC().Format(time.RFC3339), "Count": len(rows), "Rows": rows,
 		"Res": res, "Video": video, "Audio": audio,
 	})
 	return buf.Bytes(), err
