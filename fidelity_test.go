@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -311,5 +312,40 @@ func TestFilterOptionsFollowTheLibrary(t *testing.T) {
 	}
 	if len(audio) != 2 || audio[0].Value != "ac3" || audio[0].N != 2 {
 		t.Errorf("audio codecs should skip an empty one: %+v", audio)
+	}
+}
+
+// The manifest is what HolyArrs reads: its settings must be the ones the plugin looks up, and it
+// must ask for the HolyArrs version the page and the cards were built for.
+func TestManifest(t *testing.T) {
+	b, err := os.ReadFile("holyarrs-plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Version  string `json:"version"`
+		MinApp   string `json:"min_app_version"`
+		Settings []struct {
+			Key, Type string
+			Default   any
+		} `json:"settings"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.MinApp != "1.3.28" {
+		t.Errorf("min_app_version should be 1.3.28 (plugin pages fill the window), got %q", m.MinApp)
+	}
+	keys := map[string]bool{}
+	for _, s := range m.Settings {
+		keys[s.Key] = true
+		if s.Type != "toggle" || s.Default != true {
+			t.Errorf("setting %q should be a toggle that is on by default: %+v", s.Key, s)
+		}
+	}
+	for _, want := range []string{"show_home", "show_movie_page"} {
+		if !keys[want] {
+			t.Errorf("manifest has no setting %q, which LoadOptions reads", want)
+		}
 	}
 }
