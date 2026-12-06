@@ -294,3 +294,22 @@ func TestOptions(t *testing.T) {
 		t.Errorf("only the movie page card should be off: %+v", o)
 	}
 }
+
+func TestFilterOptionsFollowTheLibrary(t *testing.T) {
+	rows := []pageRow{
+		{Row: Row{Res: 1080, Video: "h264", Audio: "ac3"}, ResLabel: "1080p"},
+		{Row: Row{Res: 2160, Video: "hevc", Audio: "eac3"}, ResLabel: "4K"},
+		{Row: Row{Res: 1080, Video: "hevc", Audio: "ac3"}, ResLabel: "1080p"},
+		{Row: Row{Res: 1080, Video: "hevc", Audio: ""}, ResLabel: "1080p"},
+	}
+	res, video, audio := options(rows)
+	if len(res) != 2 || res[0].Label != "4K" || res[1].Label != "1080p" || res[1].N != 3 {
+		t.Errorf("resolutions should be the ones present, highest first: %+v", res)
+	}
+	if len(video) != 2 || video[0].Label != "HEVC" || video[0].N != 3 {
+		t.Errorf("video codecs should be the ones present, most common first: %+v", video)
+	}
+	if len(audio) != 2 || audio[0].Value != "ac3" || audio[0].N != 2 {
+		t.Errorf("audio codecs should skip an empty one: %+v", audio)
+	}
+}

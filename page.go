@@ -66,10 +66,17 @@ td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16c
 .score{display:inline-block;min-width:3.2ch;text-align:center;border-radius:var(--r-pill);padding:2px 9px;font-weight:700;background:var(--surface-2)}
 .low{color:var(--fail)}.mid{color:var(--wait)}.hi{color:var(--ok)}
 .empty{display:none;text-align:center;color:var(--text-muted);padding:28px}
-.how{margin:24px 0 0;border-radius:var(--r-card);background:var(--surface-1);box-shadow:0 0 0 1px var(--line);padding:18px 20px 20px}
-.how h2{font:700 16px/1.2 var(--font);letter-spacing:-.01em;margin:0 0 4px}
-.how .lead{margin:0 0 14px;color:var(--text-muted)}
-.how .lead b{color:var(--text);font-weight:600}
+dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;border:0;border-radius:var(--r-panel);background:var(--surface-1);color:var(--text);box-shadow:0 0 0 1px var(--line-strong),0 24px 60px rgb(0 0 0/40%);padding:20px 22px 22px}
+dialog::backdrop{background:rgb(0 0 0/55%)}
+.mh{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 6px}
+#how h2{font:700 18px/1.2 var(--font);letter-spacing:-.01em;margin:0}
+#how .lead{margin:0 0 14px;color:var(--text-muted)}
+#how .lead b{color:var(--text);font-weight:600}
+.x{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--text-muted);cursor:pointer}
+.x:hover{background:var(--surface-2);color:var(--text)}.x:focus-visible{outline:2px solid var(--accent)}
+.info{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border-radius:var(--r-panel);background:var(--surface-1);border:1px solid var(--line-strong);color:var(--text-muted)}
+.info:hover{color:var(--text)}.info:focus-visible{outline:2px solid var(--accent)}
+.info svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
 .blk{background:var(--surface-2);border-radius:var(--r-btn);padding:12px 14px;min-width:0}
@@ -86,8 +93,10 @@ td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16c
 <div class="bar">
 <label class="pill"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
 <input id="q" type="search" placeholder="Search movies" aria-label="Search movies"><span class="count" id="count">{{.Count}} movies</span></label>
-<label class="pill"><select id="r" aria-label="Resolution"><option value="">All resolutions</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p or less</option></select></label>
-<label class="pill"><select id="m" aria-label="Score"><option value="">Any score</option><option value="50">Below 50</option><option value="60">Below 60</option><option value="70">Below 70</option><option value="80">Below 80</option></select></label>
+<label class="pill"><select id="r" aria-label="Resolution"><option value="">All resolutions</option>{{range .Res}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
+<label class="pill"><select id="v" aria-label="Video codec"><option value="">All video codecs</option>{{range .Video}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
+<label class="pill"><select id="a" aria-label="Audio codec"><option value="">All audio codecs</option>{{range .Audio}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
+<button type="button" class="info" id="open" aria-label="How the score is calculated" title="How the score is calculated"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
 <span class="upd">Updated {{.At}}</span>
 </div>
 <div class="card"><table id="t"><thead><tr>
@@ -100,7 +109,7 @@ td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16c
 <th data-k="n" class="n"><button type="button">Size <span class="arrow">↑</span></button></th>
 <th data-k="s" class="hide-phone"><button type="button">File <span class="arrow">↑</span></button></th>
 </tr></thead><tbody>
-{{range .Rows}}<tr data-res="{{.Res}}" data-note="{{.Score}}">
+{{range .Rows}}<tr data-res="{{.Res}}" data-video="{{.Video}}" data-audio="{{.Audio}}">
 <td class="film" data-v="{{.Name}}">{{.Name}}<span>{{.Year}}</span></td>
 <td class="n" data-v="{{.Score}}"><span class="score {{cls .Note}}">{{.Score}}</span></td>
 <td class="n" data-v="{{.Res}}">{{.ResLabel}}</td>
@@ -112,8 +121,8 @@ td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16c
 </tr>
 {{end}}</tbody></table>
 <div class="empty" id="empty">No movie matches.</div></div>
-<section class="how">
-<h2>How the score is calculated</h2>
+<dialog id="how" aria-label="How the score is calculated">
+<div class="mh"><h2>How the score is calculated</h2><button type="button" class="x" id="close" aria-label="Close">✕</button></div>
 <p class="lead">Every file is scored out of 100: <b>85% video</b> and <b>15% audio</b>.</p>
 <div class="grid">
 <div class="blk"><h3>Video <i>85%</i></h3>
@@ -126,17 +135,17 @@ td.rel{color:var(--text-muted);font-size:12px;word-break:break-all;min-width:16c
 <table class="kv"><tr><td>Lossless (TRUEHD, DTS-HD, FLAC)</td><td>100</td></tr><tr><td>EAC3</td><td>85</td></tr><tr><td>DTS, OPUS</td><td>80</td></tr><tr><td>AC3</td><td>75</td></tr><tr><td>AAC</td><td>70</td></tr><tr><td>Other</td><td>65</td></tr></table>
 <p>7.1 adds 5. Lossy stereo scores 60 (75 up to 1980), mono 40 (70 up to 1950).</p></div>
 </div>
-</section>
+</dialog>
 <script>
 (function(){
-var t=document.getElementById('t'),b=t.tBodies[0],q=document.getElementById('q'),r=document.getElementById('r'),m=document.getElementById('m'),
+var t=document.getElementById('t'),b=t.tBodies[0],q=document.getElementById('q'),r=document.getElementById('r'),v=document.getElementById('v'),a=document.getElementById('a'),
 cnt=document.getElementById('count'),empty=document.getElementById('empty'),ths=t.tHead.rows[0].cells;
-function filter(){var s=q.value.toLowerCase(),res=r.value,mx=parseFloat(m.value),n=0;
-for(var i=0;i<b.rows.length;i++){var x=b.rows[i],rv=+x.dataset.res;
-var ok=(!s||x.textContent.toLowerCase().indexOf(s)>-1)&&(!res||(res==='480'?rv<=480:x.dataset.res===res))&&(!mx||parseFloat(x.dataset.note)<mx);
+function filter(){var s=q.value.toLowerCase(),res=r.value,vc=v.value,ac=a.value,n=0;
+for(var i=0;i<b.rows.length;i++){var x=b.rows[i];
+var ok=(!s||x.textContent.toLowerCase().indexOf(s)>-1)&&(!res||x.dataset.res===res)&&(!vc||x.dataset.video===vc)&&(!ac||x.dataset.audio===ac);
 x.style.display=ok?'':'none';if(ok)n++;}
 cnt.textContent=n+(n===1?' movie':' movies');empty.style.display=n?'none':'block';}
-q.oninput=r.onchange=m.onchange=filter;
+q.oninput=r.onchange=v.onchange=a.onchange=filter;
 function sortBy(c,asc){var num=ths[c].dataset.k==='n';
 var rows=Array.prototype.slice.call(b.rows);
 rows.sort(function(a,z){var A=a.cells[c].dataset.v,Z=z.cells[c].dataset.v;
@@ -150,6 +159,10 @@ Array.prototype.forEach.call(ths,function(th,c){th.querySelector('button').oncli
 var asc=th.getAttribute('aria-sort')==='ascending'?false:th.getAttribute('aria-sort')==='descending'?true:(th.dataset.k==='s'||c===1);
 sortBy(c,asc);};});
 sortBy(1,true);
+var dlg=document.getElementById('how');
+document.getElementById('open').onclick=function(){dlg.showModal();};
+document.getElementById('close').onclick=function(){dlg.close();};
+dlg.addEventListener('click',function(e){if(e.target===dlg)dlg.close();});
 var bar=document.querySelector('.bar');
 function stick(){bar.classList.toggle('stuck',window.scrollY>0);}
 window.addEventListener('scroll',stick,{passive:true});stick();
@@ -202,9 +215,11 @@ func RenderPage(s *Snapshot) ([]byte, error) {
 		rows = append(rows, pr)
 	}
 	sort.SliceStable(rows, func(a, b int) bool { return rows[a].Note < rows[b].Note })
+	res, video, audio := options(rows)
 	var buf bytes.Buffer
 	err := pageTmpl.Execute(&buf, map[string]any{
 		"At": s.At.Format("2006-01-02 15:04 UTC"), "Count": len(rows), "Rows": rows,
+		"Res": res, "Video": video, "Audio": audio,
 	})
 	return buf.Bytes(), err
 }
@@ -235,4 +250,56 @@ func resLabel(res int) string {
 		return "4K"
 	}
 	return itoa(res) + "p"
+}
+
+// opt is one choice of a filter: what the rows carry, how it reads and how many movies have it.
+type opt struct {
+	Value, Label string
+	N            int
+}
+
+// options lists the resolutions, video codecs and audio codecs the library really has, so the
+// filters never offer a choice with no movie behind it. Resolutions go from the highest down,
+// codecs from the most common.
+func options(rows []pageRow) (res, video, audio []opt) {
+	count := func(key func(pageRow) (string, string)) []opt {
+		idx := map[string]int{}
+		var out []opt
+		for _, r := range rows {
+			v, l := key(r)
+			if v == "" {
+				continue
+			}
+			if i, ok := idx[v]; ok {
+				out[i].N++
+			} else {
+				idx[v] = len(out)
+				out = append(out, opt{Value: v, Label: l, N: 1})
+			}
+		}
+		return out
+	}
+	res = count(func(r pageRow) (string, string) { return itoa(r.Res), r.ResLabel })
+	sort.SliceStable(res, func(a, b int) bool { return atoi(res[a].Value) > atoi(res[b].Value) })
+	byCount := func(o []opt) {
+		sort.SliceStable(o, func(a, b int) bool {
+			if o[a].N != o[b].N {
+				return o[a].N > o[b].N
+			}
+			return o[a].Label < o[b].Label
+		})
+	}
+	video = count(func(r pageRow) (string, string) { return r.Video, codecLabel(r.Video) })
+	audio = count(func(r pageRow) (string, string) { return r.Audio, codecLabel(r.Audio) })
+	byCount(video)
+	byCount(audio)
+	return res, video, audio
+}
+
+func atoi(s string) int {
+	n := 0
+	for _, c := range s {
+		n = n*10 + int(c-'0')
+	}
+	return n
 }
