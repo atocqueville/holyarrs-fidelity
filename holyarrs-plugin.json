@@ -10,7 +10,7 @@
     "Open the Fidelity page from the plugin's card under Plugins, or look at the card on Home.",
     "Open a movie to see its score and what holds it back."
   ],
-  "whats_new": "The Home card shows the library average as a figure that opens the page. The page has its own search and filters bar that stays in view, filters built from your library, one line per movie with what holds its score back, and the score explanation in a window. New settings turn the Home card and the movie page card on or off. Needs HolyArrs 1.3.28 or newer.",
+  "whats_new": "The Home card shows the library average as a figure that opens the page. The page gets a search bar that stays in view, filters built from your library and the score explanation in a window. Two settings turn the Home and movie page cards on or off. Needs HolyArrs 1.3.28 or newer.",
   "category": "Library",
   "developers": [
     "atocqueville"
