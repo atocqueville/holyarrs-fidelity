@@ -6,7 +6,7 @@ A [HolyArrs](https://holyarrs.com) plugin that scores every movie file in your l
 - a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and how many movies are under 70 under it,
 - a **card on each movie page**: its score and what holds it back.
 
-![The Fidelity page in HolyArrs, listing the lowest-scoring movies first](docs/screenshot.webp)
+![The Fidelity page in HolyArrs: search and filters, then the movies with the lowest scores first and what holds each score back](docs/screenshot.png)
 
 ## What the score means
 
