@@ -33,7 +33,7 @@ color-scheme:light}
 --accent:#ff453a;--ok:#30d158;--wait:#ffb340;--fail:#ff6961;
 color-scheme:dark}}
 *{box-sizing:border-box}
-:root{--px:clamp(16px,3vw,32px);--title-w:34ch}
+:root{--px:clamp(16px,3vw,32px);--title-w:26ch}
 body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:0 var(--px) 48px}
 .upd{margin-left:auto;color:var(--text-muted);font-size:13px;white-space:nowrap}
 @media(max-width:1000px){.upd{display:none}}
@@ -52,14 +52,13 @@ table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:
 th{background:var(--surface-1);border-bottom:1px solid var(--line);padding:0;text-align:left;white-space:nowrap}
 th button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;padding:12px 14px;color:var(--text-muted);font:600 13px/1.35 var(--font);cursor:pointer}
 th button:hover{color:var(--text)}th button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-th.n button{justify-content:flex-end}
 th .arrow{color:var(--accent);font-size:12px;visibility:hidden}
 th[aria-sort] .arrow{visibility:visible}
 th[aria-sort] button{color:var(--text)}
 td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
 tbody tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:var(--surface-2)}
-td.n{text-align:right;white-space:nowrap}
+td.n{white-space:nowrap}
 td.film{font-weight:600;font-size:15px}
 /* One line per row. A long title is cut with an ellipsis (the year stays), as is the reason in the last column. */
 .ft{display:flex;align-items:baseline;gap:6px;max-width:var(--title-w)}
@@ -67,7 +66,8 @@ td.film{font-weight:600;font-size:15px}
 .ft .y{flex:none;color:var(--text-muted);font-weight:400}
 td.why{width:100%;max-width:0;min-width:14ch;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted)}
 td.why b{color:var(--text);font-weight:500;margin-right:8px}
-.score{display:inline-block;min-width:3.2ch;text-align:center;border-radius:var(--r-pill);padding:2px 9px;font-weight:700;background:var(--surface-2)}
+/* The pill is pulled left by its own padding, so the digits start where the column title starts. */
+.score{display:inline-block;min-width:3.2ch;margin-left:-9px;text-align:left;border-radius:var(--r-pill);padding:2px 9px;font-weight:700;background:var(--surface-2)}
 .low{color:var(--fail)}.mid{color:var(--wait)}.hi{color:var(--ok)}
 .empty{display:none;text-align:center;color:var(--text-muted);padding:28px}
 dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;border:0;border-radius:var(--r-panel);background:var(--surface-1);color:var(--text);box-shadow:0 0 0 1px var(--line-strong),0 24px 60px rgb(0 0 0/40%);padding:20px 22px 22px}
@@ -121,7 +121,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <td class="hide-phone" data-v="{{alabel .Audio}}">{{alabel .Audio}} {{.Chans}}</td>
 <td class="n hide-phone" data-v="{{.Mbps}}">{{printf "%.1f" .Mbps}}</td>
 <td class="n" data-v="{{.GB}}">{{printf "%.1f" .GB}} GB</td>
-<td class="why hide-phone" data-v="{{.Limit.Short}}" title="{{.Limit.Head}}. {{.Limit.Detail}}"><b>{{.Limit.Head}}</b>{{.Limit.Detail}}</td>
+<td class="why hide-phone" data-v="{{.Limit.Short}}" title="{{.Limit.Head}}. {{.Limit.Detail}}"><b>{{.Why}}</b>{{.Limit.Detail}}</td>
 </tr>
 {{end}}</tbody></table>
 <div class="empty" id="empty">No movie matches.</div></div>
@@ -205,14 +205,15 @@ type pageRow struct {
 	Row
 	Name     string
 	ResLabel string
-	Score    int // the note out of 10, times 10
+	Why      string // what holds the score back, in two or three words
+	Score    int    // the note out of 10, times 10
 }
 
 // RenderPage builds the page for a snapshot.
 func RenderPage(s *Snapshot) ([]byte, error) {
 	rows := make([]pageRow, 0, len(s.Rows))
 	for _, r := range s.Rows {
-		pr := pageRow{Row: r, Name: r.Film, ResLabel: resLabel(r.Res), Score: int(math.Round(r.Note * 10))}
+		pr := pageRow{Row: r, Name: r.Film, ResLabel: resLabel(r.Res), Score: int(math.Round(r.Note * 10)), Why: upperFirst(r.Limit.Short)}
 		if n := len(r.Film) - len(yearSuffix(r)); n > 0 && r.Film[n:] == yearSuffix(r) {
 			pr.Name = r.Film[:n]
 		}
@@ -306,4 +307,12 @@ func atoi(s string) int {
 		n = n*10 + int(c-'0')
 	}
 	return n
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
