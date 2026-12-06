@@ -33,7 +33,7 @@ color-scheme:light}
 --accent:#ff453a;--ok:#30d158;--wait:#ffb340;--fail:#ff6961;
 color-scheme:dark}}
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:24px clamp(16px,3vw,32px) 48px}
 .top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:0 0 16px}
 h1{font:700 28px/1.15 var(--font);letter-spacing:-.02em;margin:0}
 .upd{color:var(--text-muted)}
