@@ -1,13 +1,8 @@
 package main
 
-import (
-	"os"
-	"testing"
-	"time"
-)
+import "time"
 
-// demoSnapshot returns a few made-up movies and shows, for the tests and to look at the page without a HolyArrs.
-// It lives in a test file so it is not part of the plugin that gets built.
+// demoSnapshot returns a few made-up movies and shows for the tests.
 func demoSnapshot() *Snapshot {
 	mk := func(name string, f File, rel string, est bool) Row { return newRow(name, f, rel, est) }
 	rows := []Row{
@@ -57,21 +52,4 @@ func demoShows() []Row {
 	add("Prestige Drama", 2022, season(1, 6, 4_500_000_000, 3840, 2160, "hevc", "eac3", "5.1"))
 	sortRows(out)
 	return out
-}
-
-// TestWriteDemoPage writes the page built from the made-up library, to look at it in a browser:
-//
-//	DEMO_PAGE=/tmp/fidelity.html go test -run TestWriteDemoPage
-func TestWriteDemoPage(t *testing.T) {
-	path := os.Getenv("DEMO_PAGE")
-	if path == "" {
-		t.Skip("set DEMO_PAGE to a file to write the page to")
-	}
-	page, err := RenderPage(demoSnapshot())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, page, 0o644); err != nil {
-		t.Fatal(err)
-	}
 }

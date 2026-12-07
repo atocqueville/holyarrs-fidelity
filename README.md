@@ -61,12 +61,6 @@ To preview the page with your real library, point it at your HolyArrs and give i
 HOLYARRS_PLUGIN_TARGET=https://your-holyarrs HOLYARRS_DEV_API_KEY=... go run . -render /tmp/fidelity.html
 ```
 
-To look at the page with made-up movies and shows, without a HolyArrs (the data is in `demo_test.go`, so it is not in the built plugin):
-
-```sh
-DEMO_PAGE=/tmp/fidelity.html go test -run TestWriteDemoPage
-```
-
 ## Licence
 
 MIT
