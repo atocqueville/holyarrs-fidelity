@@ -30,21 +30,8 @@ type job struct {
 
 func main() {
 	render := flag.String("render", "", "local preview: write the page to this file and exit (needs HOLYARRS_PLUGIN_TARGET and HOLYARRS_DEV_API_KEY)")
-	demo := flag.String("demo", "", "local preview with made-up movies: write the page to this file and exit")
 	flag.Parse()
 	log.SetFlags(0)
-
-	if *demo != "" {
-		page, err := RenderPage(demoSnapshot())
-		if err != nil {
-			log.Fatal(err)
-		}
-		if err := os.WriteFile(*demo, page, 0o644); err != nil {
-			log.Fatal(err)
-		}
-		log.Printf("wrote %s with made-up movies", *demo)
-		return
-	}
 
 	target := os.Getenv("HOLYARRS_PLUGIN_TARGET")
 	client := NewClient(target, os.Getenv("HOLYARRS_PLUGIN_TOKEN"), os.Getenv("HOLYARRS_DEV_API_KEY"))

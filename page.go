@@ -45,6 +45,16 @@ body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter
 .pill svg{width:16px;height:16px;flex:none;stroke:var(--text-muted);fill:none;stroke-width:2;stroke-linecap:round}
 .pill input,.pill select{background:transparent;color:var(--text);border:0;outline:0;font:inherit;min-width:0}
 .pill.find{flex:1 1 0;min-width:150px}
+/* The Movies / TV shows choice: two buttons left of the search. The chosen one has a red border and a red icon. */
+.seg{display:flex;gap:6px;flex:none}
+.seg button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:1px solid transparent;border-radius:var(--r-panel);background:var(--surface-2);color:var(--text-muted);font:500 14px/1 var(--font)}
+.seg button svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.seg button:hover{color:var(--text)}
+.seg button[aria-pressed=true]{border-color:var(--accent);color:var(--text)}
+.seg button[aria-pressed=true] svg{stroke:var(--accent)}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.fl{display:contents}.fl[hidden],.card[hidden]{display:none}
+@media(max-width:1180px){.seg button{padding:0 13px}.seg button span{display:none}}
 .pill.find input{flex:1;width:0;min-width:0}
 .pill:not(.find),.info{flex:none}
 @media(max-width:767px){.bar{flex-wrap:wrap}.pill.find{flex-basis:100%}}
@@ -60,10 +70,22 @@ th .arrow{color:var(--accent);font-size:12px;visibility:hidden}
 th[aria-sort] .arrow{visibility:visible}
 th[aria-sort] button{color:var(--text)}
 td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
-tbody tr:last-child td{border-bottom:0}
+tbody:last-child tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:var(--surface-2)}
 td.n{white-space:nowrap}
 td.film{font-weight:600;font-size:15px}
+/* A show opens into its seasons, a season into its episodes: each level is indented and a little quieter. */
+tr[data-x]{cursor:pointer}
+.tg{all:unset;box-sizing:border-box;flex:none;width:16px;height:16px;display:grid;place-items:center;color:var(--text-muted);align-self:center}
+.tg svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
+.tg[aria-expanded=true] svg{transform:rotate(90deg)}
+.tg:focus-visible{outline:2px solid var(--accent);border-radius:4px}
+.lv1 td,.lv2 td{background:rgb(127 127 127/6%)}
+.lv2 td{background:rgb(127 127 127/10%);color:var(--text-muted)}
+.lv1 td.film{font-weight:500;font-size:14px}
+.lv2 td.film{font-weight:400;font-size:13px}
+.lv1 .ft{padding-left:22px}.lv2 .ft{padding-left:44px}
+tr[hidden]{display:none}
 /* One line per row. A long title is cut with an ellipsis (the year stays), as is the reason in the last column. */
 .ft{display:flex;align-items:baseline;gap:6px;max-width:var(--title-w)}
 .ft .t{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -100,39 +122,47 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 @media(max-width:767px){.hide-phone{display:none}}
 </style></head><body>
 <div class="bar">
+<div class="seg" id="seg" role="group" aria-label="Library">
+<button type="button" data-k="movie" aria-pressed="true" title="Movies"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg><span>Movies</span></button>
+<button type="button" data-k="show" aria-pressed="false" title="TV shows"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>TV shows</span></button>
+</div>
 <label class="pill find"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-<input id="q" type="search" placeholder="Search movies" aria-label="Search movies"><span class="count" id="count">{{.Count}} movies</span></label>
-<label class="pill"><select id="r" aria-label="Resolution"><option value="">All resolutions</option>{{range .Res}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
-<label class="pill"><select id="v" aria-label="Video codec"><option value="">All video codecs</option>{{range .Video}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
-<label class="pill"><select id="a" aria-label="Audio codec"><option value="">All audio codecs</option>{{range .Audio}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
+<input id="q" type="search" placeholder="Search" aria-label="Search"><span class="count" id="count">{{.Movies.Count}} movies</span></label>
+{{range .Kinds}}<span class="fl" data-kind="{{.Kind}}"{{if .Hidden}} hidden{{end}}>
+<label class="pill"><select data-f="r" aria-label="Resolution"><option value="">All resolutions</option>{{range .Res}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
+<label class="pill"><select data-f="v" aria-label="Video codec"><option value="">All video codecs</option>{{range .Video}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
+<label class="pill"><select data-f="a" aria-label="Audio codec"><option value="">All audio codecs</option>{{range .Audio}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
+</span>{{end}}
 <button type="button" class="info" id="open" aria-label="How the score is calculated" title="How the score is calculated"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
 <span class="upd">Updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></span>
 </div>
-<div class="card"><table id="t"><thead><tr>
-<th data-k="s" aria-sort="ascending"><button type="button">Movie <span class="arrow">↑</span></button></th>
-<th data-k="n" class="n"><button type="button">Score <span class="arrow">↑</span></button></th>
-<th data-k="n" class="n"><button type="button">Res <span class="arrow">↑</span></button></th>
+{{range .Kinds}}<div class="card" data-kind="{{.Kind}}"{{if .Hidden}} hidden{{end}}><table><thead><tr>
+<th data-k="s"><button type="button">{{.Title}} <span class="arrow">↑</span></button></th>
+<th data-k="n" class="n" aria-sort="ascending"><button type="button">Score <span class="arrow">↑</span></button></th>
+{{if eq .Kind "show"}}<th data-k="n" class="n"><button type="button">Episodes <span class="arrow">↑</span></button></th>
+{{end}}<th data-k="n" class="n"><button type="button">Res <span class="arrow">↑</span></button></th>
 <th data-k="s" class="hide-phone"><button type="button">Video <span class="arrow">↑</span></button></th>
 <th data-k="s" class="hide-phone"><button type="button">Audio <span class="arrow">↑</span></button></th>
 <th data-k="n" class="n hide-phone"><button type="button">Mbit/s <span class="arrow">↑</span></button></th>
 <th data-k="n" class="n"><button type="button">Size <span class="arrow">↑</span></button></th>
 <th data-k="s" class="hide-phone"><button type="button">What holds it back <span class="arrow">↑</span></button></th>
-</tr></thead><tbody>
-{{range .Rows}}<tr data-res="{{.Res}}" data-video="{{.Video}}" data-audio="{{.Audio}}">
-<td class="film" data-v="{{.Name}}"><div class="ft"><span class="t" title="{{.Name}}">{{.Name}}</span><span class="y">{{.Year}}</span></div></td>
+</tr></thead>
+{{$kind := .Kind}}{{range .Groups}}<tbody>{{range .}}<tr class="lv{{.Lvl}}" data-res="{{.Res}}" data-video="{{.Video}}" data-audio="{{.Audio}}" data-id="{{.RowID}}"{{if .Parent}} data-p="{{.Parent}}" hidden{{end}}{{if .Open}} data-x{{end}}>
+<td class="film" data-v="{{.Name}}"><div class="ft">{{if .Open}}<button type="button" class="tg" aria-expanded="false" aria-label="Show {{.Kids}}"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>{{end}}<span class="t" title="{{.Name}}">{{.Name}}</span>{{if .Year}}<span class="y">{{.Year}}</span>{{end}}</div></td>
 <td class="n" data-v="{{.Score}}"><span class="score {{cls .Note}}">{{.Score}}</span></td>
-<td class="n" data-v="{{.Res}}">{{.ResLabel}}</td>
+{{if eq $kind "show"}}<td class="n" data-v="{{.Episodes}}">{{if .Episodes}}{{.Episodes}}{{end}}</td>
+{{end}}<td class="n" data-v="{{.Res}}">{{.ResLabel}}</td>
 <td class="hide-phone" data-v="{{vlabel .Video}}">{{vlabel .Video}}</td>
 <td class="hide-phone" data-v="{{alabel .Audio}}">{{alabel .Audio}} {{.Chans}}</td>
 <td class="n hide-phone" data-v="{{.Mbps}}">{{printf "%.1f" .Mbps}}</td>
 <td class="n" data-v="{{.GB}}">{{printf "%.1f" .GB}} GB</td>
 <td class="why hide-phone" data-v="{{.Limit.Short}}" title="{{.Limit.Head}}. {{.Limit.Detail}}"><b>{{.Why}}</b>{{.Limit.Detail}}</td>
 </tr>
-{{end}}</tbody></table>
-<div class="empty" id="empty">No movie matches.</div></div>
+{{end}}</tbody>{{end}}</table>
+<div class="empty" data-empty>No {{.Noun}} matches.</div></div>{{end}}
 <dialog id="how" aria-label="How the score is calculated">
 <div class="mh"><h2>How the score is calculated</h2><button type="button" class="x" id="close" aria-label="Close">✕</button></div>
-<p class="lead">Every file is scored out of 100: <b>85% video</b> and <b>15% audio</b>.</p>
+<p class="lead">Every file is scored out of 100: <b>85% video</b> and <b>15% audio</b>. A TV show gets the average score of its episodes.</p>
 <div class="grid">
 <div class="blk"><h3>Video <i>85%</i></h3>
 <ol><li>Take the total bitrate, minus the audio.</li><li>Multiply it by the codec's efficiency.</li><li>Compare it with the reference bitrate for the resolution.</li></ol>
@@ -148,20 +178,27 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 </dialog>
 <script>
 (function(){
-var t=document.getElementById('t'),b=t.tBodies[0],q=document.getElementById('q'),r=document.getElementById('r'),v=document.getElementById('v'),a=document.getElementById('a'),
-cnt=document.getElementById('count'),empty=document.getElementById('empty'),ths=t.tHead.rows[0].cells;
-function filter(){var s=q.value.toLowerCase(),res=r.value,vc=v.value,ac=a.value,n=0;
-for(var i=0;i<b.rows.length;i++){var x=b.rows[i];
-var ok=(!s||x.textContent.toLowerCase().indexOf(s)>-1)&&(!res||x.dataset.res===res)&&(!vc||x.dataset.video===vc)&&(!ac||x.dataset.audio===ac);
-x.style.display=ok?'':'none';if(ok)n++;}
-cnt.textContent=n+(n===1?' movie':' movies');empty.style.display=n?'none':'block';}
-q.oninput=r.onchange=v.onchange=a.onchange=filter;
+var q=document.getElementById('q'),cnt=document.getElementById('count'),seg=document.getElementById('seg'),
+nouns={movie:['movie','movies'],show:['show','shows']},kinds={},cur='movie';
+// A group is one <tbody>: a movie, or a show with its season and episode rows. Its first row is the one that counts.
+function setup(kind){
+var card=document.querySelector('.card[data-kind="'+kind+'"]'),fl=document.querySelector('.fl[data-kind="'+kind+'"]'),
+t=card.querySelector('table'),ths=t.tHead.rows[0].cells,
+r=fl.querySelector('[data-f=r]'),v=fl.querySelector('[data-f=v]'),a=fl.querySelector('[data-f=a]'),empty=card.querySelector('[data-empty]'),n=t.tBodies.length;
+function groups(){return Array.prototype.slice.call(t.tBodies);}
+function filter(){var s=q.value.toLowerCase(),res=r.value,vc=v.value,ac=a.value;n=0;
+groups().forEach(function(g){var x=g.rows[0];
+var ok=(!s||g.textContent.toLowerCase().indexOf(s)>-1)&&(!res||x.dataset.res===res)&&(!vc||x.dataset.video===vc)&&(!ac||x.dataset.audio===ac);
+g.style.display=ok?'':'none';if(ok)n++;});
+empty.style.display=n?'none':'block';count();}
+function count(){cnt.textContent=n+' '+nouns[kind][n===1?0:1];}
+r.onchange=v.onchange=a.onchange=filter;
 function sortBy(c,asc){var num=ths[c].dataset.k==='n';
-var rows=Array.prototype.slice.call(b.rows);
-rows.sort(function(a,z){var A=a.cells[c].dataset.v,Z=z.cells[c].dataset.v;
+var gs=groups();
+gs.sort(function(a,z){var A=a.rows[0].cells[c].dataset.v,Z=z.rows[0].cells[c].dataset.v;
 var d=num?(parseFloat(A)||0)-(parseFloat(Z)||0):A.localeCompare(Z,undefined,{numeric:true,sensitivity:'base'});
 return asc?d:-d});
-rows.forEach(function(x){b.appendChild(x)});
+gs.forEach(function(x){t.appendChild(x)});
 Array.prototype.forEach.call(ths,function(h,i){var a=h.querySelector('.arrow');
 if(i===c){h.setAttribute('aria-sort',asc?'ascending':'descending');a.textContent=asc?'↑':'↓';}
 else{h.removeAttribute('aria-sort');}});}
@@ -169,6 +206,20 @@ Array.prototype.forEach.call(ths,function(th,c){th.querySelector('button').oncli
 var asc=th.getAttribute('aria-sort')==='ascending'?false:th.getAttribute('aria-sort')==='descending'?true:(th.dataset.k==='s'||c===1);
 sortBy(c,asc);};});
 sortBy(1,true);
+// Opening a row shows the rows right under it (its data-p is the row's data-id); closing it closes everything below.
+function kids(row){return Array.prototype.filter.call(row.parentNode.rows,function(x){return x.dataset.p===row.dataset.id;});}
+function shut(row){var tg=row.querySelector('.tg');if(tg)tg.setAttribute('aria-expanded','false');kids(row).forEach(function(k){k.hidden=true;shut(k);});}
+t.addEventListener('click',function(e){var row=e.target.closest('tr[data-x]');if(!row||!t.contains(row))return;
+var tg=row.querySelector('.tg'),open=tg.getAttribute('aria-expanded')!=='true';
+if(open){tg.setAttribute('aria-expanded','true');kids(row).forEach(function(k){k.hidden=false;});}else{shut(row);}});
+kinds[kind]={card:card,fl:fl,filter:filter,count:count};}
+setup('movie');setup('show');kinds.movie.count();
+q.oninput=function(){kinds[cur].filter();};
+Array.prototype.forEach.call(seg.querySelectorAll('button'),function(btn){btn.onclick=function(){
+cur=btn.dataset.k;
+Array.prototype.forEach.call(seg.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===btn?'true':'false');});
+for(var k in kinds){kinds[k].card.hidden=k!==cur;kinds[k].fl.hidden=k!==cur;}
+kinds[cur].filter();window.scrollTo(0,0);};});
 Array.prototype.forEach.call(document.querySelectorAll('time.ts'),function(e){var d=new Date(e.getAttribute('datetime'));
 if(!isNaN(d))e.textContent=d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});});
 var dlg=document.getElementById('how');
@@ -215,24 +266,69 @@ type pageRow struct {
 	ResLabel string
 	Why      string // what holds the score back, in two or three words
 	Score    int    // the note out of 10, times 10
+	Lvl      int    // 0 for a movie or a show, 1 for a season, 2 for an episode
+	RowID    string // names a row that can open
+	Parent   string // the RowID of the row this one opens under, empty for a movie or a show
+	Open     bool   // the row can open into the rows under it
+	Kids     string // what it opens into, "seasons" or "episodes"
 }
 
-// RenderPage builds the page for a snapshot.
-func RenderPage(s *Snapshot) ([]byte, error) {
-	rows := make([]pageRow, 0, len(s.Rows))
-	for _, r := range s.Rows {
-		pr := pageRow{Row: r, Name: r.Film, ResLabel: resLabel(r.Res), Score: int(math.Round(r.Note * 10)), Why: upperFirst(r.Limit.Short)}
-		if n := len(r.Film) - len(yearSuffix(r)); n > 0 && r.Film[n:] == yearSuffix(r) {
-			pr.Name = r.Film[:n]
-		}
-		rows = append(rows, pr)
+// kindPage is what the page needs to draw one table: the rows and the filters built from them.
+// Each group is a movie, or a show followed by its seasons and their episodes.
+type kindPage struct {
+	Kind, Title, Noun string
+	Hidden            bool
+	Count             int
+	Groups            [][]pageRow
+	Res, Video, Audio []opt
+}
+
+func newPageRow(r Row, lvl int, id, parent string) pageRow {
+	pr := pageRow{Row: r, Name: r.Film, ResLabel: resLabel(r.Res), Score: int(math.Round(r.Note * 10)), Why: upperFirst(r.Limit.Short), Lvl: lvl, Parent: parent}
+	if n := len(r.Film) - len(yearSuffix(r)); n > 0 && r.Film[n:] == yearSuffix(r) {
+		pr.Name = r.Film[:n]
 	}
-	sort.SliceStable(rows, func(a, b int) bool { return rows[a].Note < rows[b].Note })
-	res, video, audio := options(rows)
+	if len(r.Children) > 0 {
+		pr.Open, pr.RowID = true, id
+		pr.Kids = "seasons"
+		if lvl == 1 {
+			pr.Kids = "episodes"
+		}
+	}
+	return pr
+}
+
+func newKindPage(kind, title, noun string, hidden bool, src []Row) kindPage {
+	src = append([]Row(nil), src...)
+	sort.SliceStable(src, func(a, b int) bool { return src[a].Note < src[b].Note })
+	k := kindPage{Kind: kind, Title: title, Noun: noun, Hidden: hidden, Count: len(src)}
+	var heads []pageRow
+	for i, r := range src {
+		id := "g" + itoa(i)
+		head := newPageRow(r, 0, id, "")
+		heads = append(heads, head)
+		group := []pageRow{head}
+		for j, sr := range r.Children {
+			sid := id + "s" + itoa(j)
+			group = append(group, newPageRow(sr, 1, sid, id))
+			for _, er := range sr.Children {
+				group = append(group, newPageRow(er, 2, "", sid))
+			}
+		}
+		k.Groups = append(k.Groups, group)
+	}
+	k.Res, k.Video, k.Audio = options(heads)
+	return k
+}
+
+// RenderPage builds the page for a snapshot: the movies first, the TV shows behind the selector.
+func RenderPage(s *Snapshot) ([]byte, error) {
+	movies := newKindPage("movie", "Movie", "movie", false, s.Rows)
+	shows := newKindPage("show", "Show", "show", true, s.Shows)
 	var buf bytes.Buffer
 	err := pageTmpl.Execute(&buf, map[string]any{
-		"At": s.At.Format("2006-01-02 15:04 UTC"), "AtISO": s.At.UTC().Format(time.RFC3339), "Count": len(rows), "Rows": rows,
-		"Res": res, "Video": video, "Audio": audio,
+		"At": s.At.Format("2006-01-02 15:04 UTC"), "AtISO": s.At.UTC().Format(time.RFC3339),
+		"Movies": movies, "Kinds": []kindPage{movies, shows},
 	})
 	return buf.Bytes(), err
 }

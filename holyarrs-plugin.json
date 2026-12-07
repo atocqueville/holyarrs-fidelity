@@ -1,16 +1,16 @@
 {
   "id": "fidelity",
   "name": "Fidelity",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "atocqueville",
-  "description": "Scores every movie file out of 100, on its own page, on Home and on each movie page.",
-  "long_description": "Adds a Fidelity page, which opens from the plugin's card on the Plugins page. It reads your library, scores each movie file out of 100 from its bitrate, codec, resolution, the age of the film and its audio, and lists the lowest scores first so you can pick which movies to upgrade next. A card on Home shows the library average as a figure like the Home tiles, with how many movies are under 70 under it. A card on each movie page shows its score and what holds it back. Each card has a switch in the plugin settings. It only reads your library and changes nothing.",
+  "description": "Scores every movie and TV show file out of 100, on its own page, on Home and on each movie page.",
+  "long_description": "Adds a Fidelity page, which opens from the plugin's card on the Plugins page. It reads your library, scores each movie file out of 100 from its bitrate, codec, resolution, the age of the film and its audio, and lists the lowest scores first so you can pick which movies to upgrade next. A Movies / TV shows switch on the page lists the shows too: one line each with the average score of its episodes, which opens into its seasons and their episodes, each with its own score. A card on Home shows the library average as a figure like the Home tiles, with how many movies are under 70 under it. A card on each movie page shows its score and what holds it back. Each card has a switch in the plugin settings. It only reads your library and changes nothing.",
   "how_it_works": [
     "Install the plugin and start it.",
     "Open the Fidelity page from the plugin's card under Plugins, or look at the card on Home.",
     "Open a movie to see its score and what holds it back."
   ],
-  "whats_new": "The Home card shows the library average as a figure that opens the page. The page gets a search bar that stays in view, filters built from your library and the score explanation in a window. Two settings turn the Home and movie page cards on or off. Needs HolyArrs 1.3.28 or newer.",
+  "whats_new": "The page lists TV shows too, with a Movies / TV shows switch by the search bar. A show opens into its seasons and episodes, each scored. New logo. The Home and movie page cards still cover movies. Needs HolyArrs 1.3.28 or newer.",
   "category": "Library",
   "developers": [
     "atocqueville"

@@ -81,7 +81,14 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	served := false
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100},{"id":2,"name":"Show","year":2020,"kind":"series"}]}`)
+		io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100},{"id":2,"name":"Odd Thing","year":2020,"kind":"album"},{"id":3,"name":"Some Show","year":2020,"kind":"show","runtime_minutes":45}]}`)
+	})
+	mux.HandleFunc("/api/v1/titles/3/episodes", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("files") != "1" {
+			t.Error("the episodes are asked for without their files")
+		}
+		f := `{"file":{"State":"present","Role":"main","Size":1000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"aac","video_codec":"h264","audio_channels":"2.0","runtime_seconds":2700}}}`
+		io.WriteString(w, `{"episodes":[{"season":1,"episode":1,"name":"Pilot","slots":[`+f+`]},{"season":1,"episode":2,"name":"Two","slots":[`+f+`]},{"season":2,"episode":1,"name":"Back","slots":[`+f+`]},{"season":2,"episode":2,"name":"No file","slots":[{"state":"missing"}]}]}`)
 	})
 	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
 	mux.HandleFunc("/api/v1/titles/1/copies", func(w http.ResponseWriter, r *http.Request) {
@@ -140,8 +147,11 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	if err := json.Unmarshal(answered, &out); err != nil || out.Job != "j1" {
 		t.Fatalf("bad answer %s (%v)", answered, err)
 	}
-	if !strings.Contains(string(out.Data.Body), `title="Old Film">Old Film</span><span class="y">1962</span>`) || strings.Contains(string(out.Data.Body), ">Show<") {
-		t.Errorf("page body wrong: movie missing or series included")
+	if !strings.Contains(string(out.Data.Body), `title="Old Film">Old Film</span><span class="y">1962</span>`) || strings.Contains(string(out.Data.Body), ">Odd Thing<") {
+		t.Errorf("page body wrong: movie missing or another kind included")
+	}
+	if !strings.Contains(string(out.Data.Body), `title="Some Show">Some Show</span><span class="y">2020</span>`) {
+		t.Errorf("page body wrong: the show is missing")
 	}
 }
 
@@ -352,4 +362,74 @@ func TestManifest(t *testing.T) {
 			t.Errorf("manifest has no setting %q, which LoadOptions reads", want)
 		}
 	}
+}
+
+func TestShowRowAveragesItsEpisodes(t *testing.T) {
+	ep := func(season, n int, size int64, h int, v string) apiEpisode {
+		f := apiFile{State: "present", Role: "main", Size: size, MediaInfo: &apiMedia{Width: h * 16 / 9, Height: h, VCodec: v, ACodec: "aac", AChans: "2.0", Seconds: 2700}}
+		e := apiEpisode{Season: season, Episode: n, Name: "Ep"}
+		e.Slots = append(e.Slots, struct {
+			File *apiFile `json:"file"`
+		}{&f})
+		return e
+	}
+	show := apiTitle{ID: 7, Name: "Show", Year: 2020, Kind: "show", Runtime: 45}
+	eps := []apiEpisode{ep(2, 1, 5_000_000_000, 1080, "hevc"), ep(1, 1, 1_000_000_000, 1080, "h264"), ep(1, 2, 1_000_000_000, 1080, "h264"), ep(0, 1, 500_000_000, 720, "h264"),
+		{Season: 3, Episode: 1, Slots: []struct {
+			File *apiFile `json:"file"`
+		}{{File: &apiFile{State: "missing", Role: "main"}}}}}
+	r, ok := showRow(show, eps)
+	if !ok {
+		t.Fatal("a show with files gets a row")
+	}
+	note := func(e apiEpisode) float64 {
+		return newRow("", fileFromCopy(e.Slots[0].File, show, 2700), "", false).Note
+	}
+	near := func(got, want float64) bool { return got > want-0.011 && got < want+0.011 }
+	if want := (note(eps[0]) + note(eps[1]) + note(eps[2]) + note(eps[3])) / 4; !near(r.Note, want) {
+		t.Errorf("show note = %v, want the average of its four episodes, %v", r.Note, want)
+	}
+	if r.Episodes != 4 || r.Film != "Show (2020)" || r.ID != 7 || r.Res != 1080 {
+		t.Errorf("show row = %+v", r)
+	}
+	// Seasons in order, the specials last, and a season with no file is not listed.
+	var names []string
+	for _, s := range r.Children {
+		names = append(names, s.Film)
+	}
+	if strings.Join(names, ",") != "Season 1,Season 2,Specials" {
+		t.Fatalf("seasons = %v", names)
+	}
+	s1 := r.Children[0]
+	if s1.Episodes != 2 || len(s1.Children) != 2 || !near(s1.Note, note(eps[1])) || s1.Children[0].Film != "S01E01 · Ep" {
+		t.Errorf("season 1 = %+v", s1)
+	}
+	if _, ok := showRow(show, []apiEpisode{eps[4]}); ok {
+		t.Error("a show with no file present gets no row")
+	}
+}
+
+func TestPageHasTheSelectorAndBothKinds(t *testing.T) {
+	b, err := RenderPage(demoSnapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(b)
+	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `data-x`, `aria-label="Show seasons"`, `aria-label="Show episodes"`, "Season 2", "S02E03 · Episode 3", `placeholder="Search"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
+	// The home and movie page cards stay about movies.
+	if strings.Contains(WidgetCard(demoSnapshot()).Title+fmtRows(WidgetCard(demoSnapshot())), "Sample Series") {
+		t.Error("the Home card must not count TV shows")
+	}
+}
+
+func fmtRows(c Card) string {
+	var sb strings.Builder
+	for _, r := range c.Rows {
+		sb.WriteString(r.Value + r.Text + r.Sub)
+	}
+	return sb.String()
 }
