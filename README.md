@@ -1,9 +1,9 @@
 # Fidelity
 
-A [HolyArrs](https://holyarrs.com) plugin that scores every movie file in your library out of 100, so you can decide which movies to upgrade next. It shows up in three places:
+A [HolyArrs](https://holyarrs.com) plugin that scores every movie and TV show file in your library out of 100, so you can decide what to upgrade next. It shows up in three places:
 
-- a **Fidelity** page, opened from the plugin's card on the Plugins page, with the lowest scores first,
-- a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and how many movies are under 70 under it,
+- a **Fidelity** page, opened from the plugin's card on the Plugins page, with the lowest scores first. A **Movies / TV shows** switch left of the search bar changes the list; a show is one line, with its number of episodes and the average score of its episodes. Click it to open its seasons, each with its own score, and click a season to open its episodes,
+- a **card on Home** (movies only): the library average as a figure like the Home tiles, which opens the page, and how many movies are under 70 under it,
 - a **card on each movie page**: its score and what holds it back.
 
 ![The Fidelity page in HolyArrs: search and filters, then the movies with the lowest scores first and what holds each score back](docs/screenshot.png)
@@ -17,7 +17,7 @@ The score looks at the file itself, not the release label:
 - the age of the film (older films need less bitrate to look good),
 - the audio codec and channels.
 
-It is 85% video and 15% audio. A file still downloading is scored from its release name.
+It is 85% video and 15% audio. A file still downloading is scored from its release name. A TV show's score is the average of its episode files, and a season's score is the average of its own episodes; its resolution and codecs are the ones most of its episodes have, and what holds it back is what holds back the most episodes.
 
 ## What holds a score back
 

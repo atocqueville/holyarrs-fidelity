@@ -23,15 +23,18 @@ type Row struct {
 	Mbps      float64 `json:"mbps"`
 	GB        float64 `json:"gb"`
 	Release   string  `json:"release"`
-	Estimated bool    `json:"estimated"` // true when the file is still downloading (score from the release name)
-	ID        int     `json:"id"`        // the HolyArrs title id, 0 for a made-up movie
-	Limit     Limit   `json:"limit"`     // what holds the score back
+	Estimated bool    `json:"estimated"`          // true when the file is still downloading (score from the release name)
+	ID        int     `json:"id"`                 // the HolyArrs title id, 0 for a made-up movie
+	Limit     Limit   `json:"limit"`              // what holds the score back
+	Episodes  int     `json:"episodes"`           // for a show or a season, how many episode files the score averages; 0 otherwise
+	Children  []Row   `json:"children,omitempty"` // a show's seasons, a season's episodes, lowest levels last
 }
 
 // Snapshot is the whole scored library at one moment.
 type Snapshot struct {
 	At     time.Time `json:"at"`
-	Rows   []Row     `json:"rows"`
+	Rows   []Row     `json:"rows"`    // movies, lowest score first
+	Shows  []Row     `json:"shows"`   // TV shows, one row each, lowest score first
 	NoFile []string  `json:"no_file"` // movies in the library with no file yet
 }
 
@@ -60,6 +63,17 @@ type apiFile struct {
 	MediaInfo   *apiMedia `json:"MediaInfo"`
 }
 
+// apiEpisode is one episode of a show, with the files of its versions (?files=1).
+type apiEpisode struct {
+	Season  int    `json:"season"`
+	Episode int    `json:"episode"`
+	Name    string `json:"name"`
+	Runtime *int   `json:"runtime"`
+	Slots   []struct {
+		File *apiFile `json:"file"`
+	} `json:"slots"`
+}
+
 type apiDownload struct {
 	State   string `json:"state"`
 	TitleID int    `json:"title_id"`
@@ -75,10 +89,13 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	if err := c.JSON(ctx, http.MethodGet, "/api/v1/titles?limit=1000", nil, &tl); err != nil {
 		return nil, fmt.Errorf("titles: %w", err)
 	}
-	var movies []apiTitle
+	var movies, shows []apiTitle
 	for _, t := range tl.Titles {
-		if t.Kind == "movie" {
+		switch t.Kind {
+		case "movie":
 			movies = append(movies, t)
+		case "show":
+			shows = append(shows, t)
 		}
 	}
 
@@ -96,21 +113,39 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	}
 
 	files := make([][]apiFile, len(movies))
+	episodes := make([][]apiEpisode, len(shows))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
-	for i, t := range movies {
+	run := func(fn func()) {
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(i int, id int) {
+		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			fn()
+		}()
+	}
+	for i, t := range movies {
+		i, id := i, t.ID
+		run(func() {
 			var cp struct {
 				Files []apiFile `json:"files"`
 			}
 			if err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/copies", id), nil, &cp); err == nil {
 				files[i] = cp.Files
 			}
-		}(i, t.ID)
+		})
+	}
+	for i, t := range shows {
+		i, id := i, t.ID
+		run(func() {
+			var ep struct {
+				Episodes []apiEpisode `json:"episodes"`
+			}
+			if err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/episodes?files=1", id), nil, &ep); err == nil {
+				episodes[i] = ep.Episodes
+			}
+		})
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
@@ -149,9 +184,132 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		r.ID = t.ID
 		snap.Rows = append(snap.Rows, r)
 	}
-	sort.Slice(snap.Rows, func(a, b int) bool { return snap.Rows[a].Note < snap.Rows[b].Note })
+	for i, t := range shows {
+		if r, ok := showRow(t, episodes[i]); ok {
+			snap.Shows = append(snap.Shows, r)
+		}
+	}
+	sortRows(snap.Rows)
+	sortRows(snap.Shows)
 	return snap, nil
 }
+
+// showRow scores a show from its episodes: one row for the show, one for each season under it and
+// one for each episode under that. Every level carries the average of the scores of the episodes
+// below it, so a show's score is the average of all its episodes, not of its seasons. The
+// resolution and the codecs are the ones most of those episodes have, the size is their sum, and
+// what holds the score back is what holds back the most of them. An episode with no file is left
+// out, and a show with no file at all gets no row.
+func showRow(t apiTitle, eps []apiEpisode) (Row, bool) {
+	bySeason := map[int][]Row{}
+	var seasons []int
+	var all []Row
+	for _, e := range eps {
+		var best *apiFile
+		for _, sl := range e.Slots {
+			f := sl.File
+			if f == nil || f.State != "present" || (f.Role != "" && f.Role != "main") {
+				continue
+			}
+			if best == nil || f.Size > best.Size {
+				best = f
+			}
+		}
+		if best == nil {
+			continue
+		}
+		rt := float64(t.Runtime) * 60
+		if e.Runtime != nil && *e.Runtime > 0 {
+			rt = float64(*e.Runtime) * 60
+		}
+		if rt == 0 {
+			rt = 45 * 60
+		}
+		label := fmt.Sprintf("S%02dE%02d", e.Season, e.Episode)
+		if e.Name != "" {
+			label += " · " + e.Name
+		}
+		r := newRow(label, fileFromCopy(best, t, rt), best.ReleaseName, false)
+		r.Year = 0
+		if _, ok := bySeason[e.Season]; !ok {
+			seasons = append(seasons, e.Season)
+		}
+		bySeason[e.Season] = append(bySeason[e.Season], r)
+		all = append(all, r)
+	}
+	if len(all) == 0 {
+		return Row{}, false
+	}
+	sort.SliceStable(seasons, func(a, b int) bool { // specials (season 0) come last
+		x, y := seasons[a], seasons[b]
+		if (x == 0) != (y == 0) {
+			return y == 0
+		}
+		return x < y
+	})
+	show := aggregate(fmt.Sprintf("%s (%d)", t.Name, t.Year), all)
+	show.Year, show.ID = t.Year, t.ID
+	for _, n := range seasons {
+		label := fmt.Sprintf("Season %d", n)
+		if n == 0 {
+			label = "Specials"
+		}
+		sr := aggregate(label, bySeason[n])
+		sr.Children = bySeason[n]
+		show.Children = append(show.Children, sr)
+	}
+	return show, true
+}
+
+// aggregate makes one row of several episode rows: the average score, the most common resolution and
+// codecs, the sum of the sizes and the one thing that holds back the most of them.
+func aggregate(label string, eps []Row) Row {
+	var note, mbps, gb float64
+	for _, e := range eps {
+		note += e.Note
+		mbps += e.Mbps
+		gb += e.GB
+	}
+	n := float64(len(eps))
+	lim := mostCommon(eps, func(e Row) string { return e.Limit.Short })
+	r := Row{
+		Film: label, Note: round2(note / n),
+		Res:   atoi(mostCommon(eps, func(e Row) string { return itoa(e.Res) })),
+		Video: mostCommon(eps, func(e Row) string { return e.Video }),
+		Audio: mostCommon(eps, func(e Row) string { return e.Audio }),
+		Chans: mostCommon(eps, func(e Row) string { return e.Chans }),
+		Mbps:  round1(mbps / n), GB: round1(gb), Episodes: len(eps),
+	}
+	k := 0
+	for _, e := range eps {
+		if e.Limit.Short == lim {
+			k++
+			if r.Limit.Head == "" {
+				r.Limit = e.Limit
+			}
+		}
+	}
+	if k < len(eps) && lim != "" {
+		r.Limit.Detail = fmt.Sprintf("%d of %d episodes. %s", k, len(eps), r.Limit.Detail)
+	}
+	return r
+}
+
+// mostCommon returns the value of key that most rows have, the first one met on a tie.
+func mostCommon(rows []Row, key func(Row) string) string {
+	count := map[string]int{}
+	best := ""
+	for _, r := range rows {
+		v := key(r)
+		count[v]++
+		if count[v] > count[best] {
+			best = v
+		}
+	}
+	return best
+}
+
+func round2(x float64) float64 { return float64(int(x*100+0.5)) / 100 }
 
 func fileFromCopy(f *apiFile, t apiTitle, rt float64) File {
 	m := f.MediaInfo
