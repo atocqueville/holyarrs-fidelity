@@ -13,7 +13,7 @@
   <line x1="101.4" y1="63.4" x2="111.3" y2="61.7" stroke="#ffffff" stroke-opacity=".28" stroke-width="6" stroke-linecap="round"/>
   <line x1="101.4" y1="76.6" x2="111.3" y2="78.3" stroke="#ffffff" stroke-opacity=".28" stroke-width="6" stroke-linecap="round"/>
   <line x1="96.9" y1="89.0" x2="105.6" y2="94.0" stroke="#ffffff" stroke-opacity=".28" stroke-width="6" stroke-linecap="round"/>
-  <line x1="64" y1="70" x2="93.4" y2="53.0" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+  <line x1="64" y1="70" x2="88.4" y2="61.1" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
   <circle cx="64" cy="70" r="9" fill="#ffffff"/>
-  <circle cx="64" cy="70" r="3.5" fill="#1f7a5c"/>
+  <circle cx="64" cy="70" r="3.6" fill="#1f7a5c"/>
 </svg>
