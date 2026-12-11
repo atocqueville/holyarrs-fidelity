@@ -3,3 +3,4 @@ build/
 *.html.out
 .env
 .DS_Store
+/holyarrs-fidelity
