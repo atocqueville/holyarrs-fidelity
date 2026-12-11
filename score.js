@@ -84,6 +84,12 @@ var Fidelity = (function () {
 
   function round1(x) { return Math.floor(x * 10 + 0.5) / 10; }
 
+  // scoreFile scores one file, {size, runtime, year, res, video, audio, chans}: what the page shows of a movie.
+  function scoreFile(f) {
+    return { note: note(f), res: f.res, video: f.video, audio: f.audio, chans: f.chans,
+      mbps: round1(totalMbps(f)), gb: round1(f.size / 1e9), limit: limit(f) };
+  }
+
   // episodeRows scores the episodes of a show that have a file, from GET /titles/{id}/episodes?files=1.
   // title is {year, runtime (minutes)}. A file that holds several episodes (one file_id on each) gives
   // each its share: the size divided by their number, the running time of one episode.
@@ -112,11 +118,12 @@ var Fidelity = (function () {
       var pad = function (x) { return (x < 10 ? '0' : '') + x; };
       var label = 'S' + pad(p.ep.season) + 'E' + pad(p.ep.episode);
       if (p.ep.name) label += ' · ' + p.ep.name;
-      return { film: label, season: p.ep.season, note: note(file), res: file.res, video: file.video, audio: file.audio,
-        chans: file.chans, mbps: round1(totalMbps(file)), gb: round1(file.size / 1e9), limit: limit(file) };
+      var r = scoreFile(file);
+      r.film = label; r.season = p.ep.season;
+      return r;
     });
   }
 
-  return { note: note, limit: limit, fileFromCopy: fileFromCopy, episodeRows: episodeRows };
+  return { note: note, limit: limit, scoreFile: scoreFile, fileFromCopy: fileFromCopy, episodeRows: episodeRows };
 })();
 if (typeof module !== 'undefined') module.exports = Fidelity;

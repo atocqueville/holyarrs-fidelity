@@ -63,14 +63,14 @@ func TestRenderPageEscapesAndCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(b)
-	if strings.Contains(out, "<script>alert(1)") {
-		t.Error("film title was not escaped")
+	if strings.Contains(out, "<script>alert(1)") || strings.Contains(out, "alert(1)</script>") {
+		t.Error("film title was not escaped in the data the page carries")
 	}
 	if !strings.Contains(out, "Good (2010)") || !strings.Contains(out, "2 movies") {
-		t.Error("page is missing a row or the count")
+		t.Error("page is missing a movie or the count")
 	}
-	if strings.Index(out, "&lt;script&gt;") > strings.Index(out, "Good (2010)") {
-		t.Error("rows are not sorted lowest first")
+	if i, j := strings.Index(out, `\u003cscript\u003ealert(1)`), strings.Index(out, "Good (2010)"); i < 0 || j < 0 || i > j {
+		t.Errorf("movies are not sorted lowest first (%d, %d)", i, j)
 	}
 }
 
@@ -147,10 +147,11 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	if err := json.Unmarshal(answered, &out); err != nil || out.Job != "j1" {
 		t.Fatalf("bad answer %s (%v)", answered, err)
 	}
-	if !strings.Contains(string(out.Data.Body), `title="Old Film">Old Film</span><span class="y">1962</span>`) || strings.Contains(string(out.Data.Body), ">Odd Thing<") {
+	body := string(out.Data.Body)
+	if !strings.Contains(body, `["Old Film",1962,6000000000,6000,1080,"h264","ac3","2.0"]`) || strings.Contains(body, "Odd Thing") {
 		t.Errorf("page body wrong: movie missing or another kind included")
 	}
-	if !strings.Contains(string(out.Data.Body), `title="Some Show">Some Show</span><span class="y">2020</span>`) {
+	if !strings.Contains(body, `"n":"Some Show","y":2020,"id":3`) {
 		t.Errorf("page body wrong: the show is missing")
 	}
 }
@@ -411,7 +412,7 @@ func TestPageHasTheSelectorAndBothKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(b)
-	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `data-x`, `aria-label="Show seasons"`, `aria-label="Show episodes"`, "Season 2", `data-season="2"`, `data-title=`, `placeholder="Search"`, "Fidelity.episodeRows"} {
+	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `"n":"Season 2"`, `"s":2`, `placeholder="Search"`, "Fidelity.episodeRows", `id="data"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("page is missing %q", want)
 		}

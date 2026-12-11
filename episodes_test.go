@@ -172,3 +172,93 @@ process.stdout.write(JSON.stringify(F.episodeRows(b.episodes,{year:`+fmt.Sprint(
 		t.Errorf("%d of %d episodes differ between score.js and the Go score", bad, len(want))
 	}
 }
+
+// A library of 30,000 movies must not make the page too big either. The page carries each movie as a small
+// record and scores it in the page, so the page stays far below the 15 MB HolyArrs can read.
+func TestThirtyThousandMoviesKeepThePageSmall(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	snap := &Snapshot{At: time.Unix(0, 0).UTC()}
+	for i := 0; i < 30000; i++ {
+		f := File{Size: int64(800_000_000 + rng.Intn(20_000_000_000)), Runtime: 6000, Year: 1950 + rng.Intn(75), Res: []int{720, 1080, 2160}[rng.Intn(3)],
+			Video: []string{"h264", "hevc"}[rng.Intn(2)], Audio: []string{"aac", "ac3", "eac3", "truehd"}[rng.Intn(4)], Chans: "5.1"}
+		snap.Rows = append(snap.Rows, newRow(fmt.Sprintf("A movie with a rather long title number %d (%d)", i, f.Year), f, "Some.Release.Name.1080p.WEB-DL.x264-GRP", false))
+	}
+	page, err := RenderPage(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("30,000 movies: the page is %.1f MB (%.1f MB as base64)", float64(len(page))/1e6, float64(len(page))*4/3/1e6)
+	if mb := float64(len(page)) / 1e6; mb > 5 {
+		t.Errorf("the page is %.1f MB for 30,000 movies, it should stay under 5 MB", mb)
+	}
+	if strings.Contains(string(page), "Some.Release.Name") {
+		t.Error("the page carries release names it does not show")
+	}
+}
+
+// The page scores a movie in JavaScript from its record: the note, the figures and the text of what holds it back
+// must be the ones the Go score gives (which the Home card and the movie page card still use).
+func TestScoreJSMatchesGoForMovies(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	rng := rand.New(rand.NewSource(11))
+	pick := func(of ...string) string { return of[rng.Intn(len(of))] }
+	var files []File
+	for i := 0; i < 2000; i++ {
+		files = append(files, File{Size: int64(50_000_000 + rng.Intn(60_000_000_000)), Runtime: float64(rng.Intn(14000)), Year: []int{0, 1930, 1950, 1965, 1980, 1985, 2000, 2024}[rng.Intn(8)],
+			Res: []int{480, 720, 1080, 2160}[rng.Intn(4)], Video: pick("h264", "hevc", "av1", "vp9", "mpeg2"),
+			Audio: pick("aac", "ac3", "eac3", "dts", "dtshd", "truehd", "flac", "opus", "vorbis", "mp3"), Chans: pick("1.0", "1", "2.0", "2", "5.1", "7.1", "6")})
+	}
+	type js struct {
+		Size    int64   `json:"size"`
+		Runtime float64 `json:"runtime"`
+		Year    int     `json:"year"`
+		Res     int     `json:"res"`
+		Video   string  `json:"video"`
+		Audio   string  `json:"audio"`
+		Chans   string  `json:"chans"`
+	}
+	var in []js
+	for _, f := range files {
+		in = append(in, js{f.Size, f.Runtime, f.Year, f.Res, f.Video, f.Audio, f.Chans})
+	}
+	dir := t.TempDir()
+	body, _ := json.Marshal(in)
+	for name, content := range map[string]string{"score.js": scoreJS, "in.json": string(body),
+		"run.js": `const F=require('./score.js');const a=JSON.parse(require('fs').readFileSync('./in.json','utf8'));process.stdout.write(JSON.stringify(a.map(F.scoreFile)));`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(node, "run.js")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []struct {
+		Note                float64
+		Res                 int
+		Video, Audio, Chans string
+		Mbps, GB            float64
+		Limit               struct{ Head, Short, Detail string }
+	}
+	if err := json.Unmarshal(out, &got); err != nil || len(got) != len(files) {
+		t.Fatalf("answer: %v (%d of %d)", err, len(got), len(files))
+	}
+	bad := 0
+	for i, f := range files {
+		w := newRow("", f, "", false)
+		g := got[i]
+		if g.Note != w.Note || g.Mbps != w.Mbps || g.GB != w.GB || g.Res != w.Res || g.Limit.Head != w.Limit.Head || g.Limit.Short != w.Limit.Short || g.Limit.Detail != w.Limit.Detail {
+			if bad++; bad <= 5 {
+				t.Errorf("file %d %+v differs:\n go: %v %v %v %+v\n js: %+v", i, f, w.Note, w.Mbps, w.GB, w.Limit, g)
+			}
+		}
+	}
+	if bad > 0 {
+		t.Errorf("%d of %d movies differ between score.js and the Go score", bad, len(files))
+	}
+}

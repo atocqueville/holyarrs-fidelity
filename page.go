@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
 	"html/template"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -144,28 +144,17 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <span class="upd">Updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></span>
 </div>
 {{range .Kinds}}<div class="card" data-kind="{{.Kind}}"{{if .Hidden}} hidden{{end}}><table><thead><tr>
-<th data-k="s"><button type="button">{{.Title}} <span class="arrow">↑</span></button></th>
-<th data-k="n" class="n" aria-sort="ascending"><button type="button">Score <span class="arrow">↑</span></button></th>
-{{if eq .Kind "show"}}<th data-k="n" class="n"><button type="button">Episodes <span class="arrow">↑</span></button></th>
-{{end}}<th data-k="n" class="n"><button type="button">Res <span class="arrow">↑</span></button></th>
-<th data-k="s" class="hide-phone"><button type="button">Video <span class="arrow">↑</span></button></th>
-<th data-k="s" class="hide-phone"><button type="button">Audio <span class="arrow">↑</span></button></th>
-<th data-k="n" class="n hide-phone"><button type="button">Mbit/s <span class="arrow">↑</span></button></th>
-<th data-k="n" class="n"><button type="button">Size <span class="arrow">↑</span></button></th>
-<th data-k="s" class="hide-phone"><button type="button">What holds it back <span class="arrow">↑</span></button></th>
-</tr></thead>
-{{$kind := .Kind}}{{range .Groups}}<tbody>{{range .}}<tr class="lv{{.Lvl}}" data-res="{{.Res}}" data-video="{{.Video}}" data-audio="{{.Audio}}" data-id="{{.RowID}}"{{if and (eq .Lvl 0) (eq $kind "show")}} data-title="{{.ID}}" data-year="{{.Year}}" data-rt="{{.Runtime}}"{{end}}{{if eq .Lvl 1}} data-season="{{.Season}}"{{end}}{{if .Parent}} data-p="{{.Parent}}" hidden{{end}}{{if .Open}} data-x{{end}}>
-<td class="film" data-v="{{.Name}}"><div class="ft">{{if .Open}}<button type="button" class="tg" aria-expanded="false" aria-label="Show {{.Kids}}"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>{{end}}<span class="t" title="{{.Name}}">{{.Name}}</span>{{if .Year}}<span class="y">{{.Year}}</span>{{end}}</div></td>
-<td class="n" data-v="{{.Score}}"><span class="score {{cls .Note}}">{{.Score}}</span></td>
-{{if eq $kind "show"}}<td class="n" data-v="{{.Episodes}}">{{if .Episodes}}{{.Episodes}}{{end}}</td>
-{{end}}<td class="n" data-v="{{.Res}}">{{.ResLabel}}</td>
-<td class="hide-phone" data-v="{{vlabel .Video}}">{{vlabel .Video}}</td>
-<td class="hide-phone" data-v="{{alabel .Audio}}">{{alabel .Audio}} {{.Chans}}</td>
-<td class="n hide-phone" data-v="{{.Mbps}}">{{printf "%.1f" .Mbps}}</td>
-<td class="n" data-v="{{.GB}}">{{printf "%.1f" .GB}} GB</td>
-<td class="why hide-phone" data-v="{{.Limit.Short}}" title="{{.Limit.Head}}. {{.Limit.Detail}}"><b>{{.Why}}</b>{{.Limit.Detail}}</td>
-</tr>
-{{end}}</tbody>{{end}}</table>
+<th data-k="s" data-col="film"><button type="button">{{.Title}} <span class="arrow">↑</span></button></th>
+<th data-k="n" data-col="note" class="n" aria-sort="ascending"><button type="button">Score <span class="arrow">↑</span></button></th>
+{{if eq .Kind "show"}}<th data-k="n" data-col="ep" class="n"><button type="button">Episodes <span class="arrow">↑</span></button></th>
+{{end}}<th data-k="n" data-col="res" class="n"><button type="button">Res <span class="arrow">↑</span></button></th>
+<th data-k="s" data-col="video" class="hide-phone"><button type="button">Video <span class="arrow">↑</span></button></th>
+<th data-k="s" data-col="audio" class="hide-phone"><button type="button">Audio <span class="arrow">↑</span></button></th>
+<th data-k="n" data-col="mbps" class="n hide-phone"><button type="button">Mbit/s <span class="arrow">↑</span></button></th>
+<th data-k="n" data-col="gb" class="n"><button type="button">Size <span class="arrow">↑</span></button></th>
+<th data-k="s" data-col="why" class="hide-phone"><button type="button">What holds it back <span class="arrow">↑</span></button></th>
+</tr></thead></table>
+<div data-sentinel></div>
 <div class="empty" data-empty>No {{.Noun}} matches.</div></div>{{end}}
 <dialog id="how" aria-label="How the score is calculated">
 <div class="mh"><h2>How the score is calculated</h2><button type="button" class="x" id="close" aria-label="Close">✕</button></div>
@@ -183,90 +172,121 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 </div>
 <p class="foot">Scores updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></p>
 </dialog>
+<script type="application/json" id="data">{{.Data}}</script>
 <script>{{.ScoreJS}}</script>
 <script>
 (function(){
-var q=document.getElementById('q'),cnt=document.getElementById('count'),seg=document.getElementById('seg'),
-nouns={movie:['movie','movies'],show:['show','shows']},kinds={},cur='movie';
-// The episodes are not in the page: the first time a season opens, the page asks HolyArrs for the show's
-// episodes through the bridge (a message to the parent window, answered with the same id), scores them
-// here and keeps the rows of every season of that show. The bridge works as long as the page is open,
-// unlike the address the page itself was loaded from.
-var pend={},seq=0,loaded={};
+// The page carries the movies as small records (name, year, size, running time, codecs) and the shows with their
+// seasons, already scored. It scores the movies and builds the table here, a hundred groups at a time, as you
+// scroll: a library of tens of thousands of movies would not fit in a page of finished rows.
+var D=JSON.parse(document.getElementById('data').textContent),CHUNK=100,coll=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}),
+q=document.getElementById('q'),cnt=document.getElementById('count'),seg=document.getElementById('seg'),
+nouns={movie:['movie','movies'],show:['show','shows']},COLS={movie:['film','note','res','video','audio','mbps','gb','why'],show:['film','note','ep','res','video','audio','mbps','gb','why']},
+NUM={note:1,ep:1,res:1,mbps:1,gb:1},kinds={},cur='movie';
+function codec(c){return c==='h264'?'H.264':c==='dtshd'?'DTS-HD':String(c).toUpperCase();}
+function resLabel(r){return r>=2160?'4K':r+'p';}
+function td(cls,text){var c=document.createElement('td');if(cls)c.className=cls;if(text!=null)c.textContent=text;return c;}
+
+// The episodes of a show are read when one of its seasons opens, through the page bridge (a message to the parent
+// window, answered with the same id). It works as long as the page is open, unlike the address the page was loaded from.
+var pend={},seq=0;
 window.addEventListener('message',function(e){if(e.source!==parent||parent===window)return;var d=e.data;
 if(!d||typeof d.id!=='number'||!pend[d.id])return;var p=pend[d.id];delete pend[d.id];clearTimeout(p.t);p.done(d);});
 function bridge(path){return new Promise(function(done,fail){
 if(parent===window){fail({none:true});return;}
 var id=++seq;pend[id]={done:done,t:setTimeout(function(){delete pend[id];fail({none:true});},60000)};
 parent.postMessage({id:id,method:'GET',path:path},'*');});}
-function loadShow(head){var id=head.dataset.title;if(loaded[id])return loaded[id];
-loaded[id]=bridge('/api/v1/titles/'+encodeURIComponent(id)+'/episodes?files=1').then(function(r){
+function loadShow(item){if(item.p)return item.p;
+item.p=bridge('/api/v1/titles/'+encodeURIComponent(item.id)+'/episodes?files=1').then(function(r){
 if(r.status!==200)throw {status:r.status};
-var by={};Fidelity.episodeRows((r.body&&r.body.episodes)||[],{year:+head.dataset.year||0,runtime:+head.dataset.rt||0}).forEach(function(x){(by[x.season]=by[x.season]||[]).push(x);});
-return by;}).catch(function(err){delete loaded[id];throw err;});
-return loaded[id];}
-function td(cls,text){var c=document.createElement('td');if(cls)c.className=cls;if(text!=null)c.textContent=text;return c;}
-function codec(c){return c==='h264'?'H.264':c==='dtshd'?'DTS-HD':c.toUpperCase();}
-function epRow(r,pid){var tr=document.createElement('tr');tr.className='lv2';tr.dataset.p=pid;
-var film=td('film'),ft=document.createElement('div'),name=document.createElement('span');ft.className='ft';name.className='t';name.textContent=name.title=r.film;ft.appendChild(name);film.appendChild(ft);
-var n=Math.round(r.note*10),sc=document.createElement('span'),sd=td('n');sc.className='score '+(r.note<5?'low':r.note<7?'mid':'hi');sc.textContent=n;sd.appendChild(sc);
-var why=td('why hide-phone'),b=document.createElement('b');b.textContent=r.limit.short.charAt(0).toUpperCase()+r.limit.short.slice(1);why.title=r.limit.head+'. '+r.limit.detail;why.appendChild(b);why.appendChild(document.createTextNode(r.limit.detail));
-[film,sd,td('n'),td('n',r.res>=2160?'4K':r.res+'p'),td('hide-phone',codec(r.video)),td('hide-phone',codec(r.audio)+' '+r.chans),td('n hide-phone',r.mbps.toFixed(1)),td('n',r.gb.toFixed(1)+' GB'),why].forEach(function(c){tr.appendChild(c);});
-return tr;}
-function say(row,cols,text){var tr=document.createElement('tr'),c=td('',text);tr.className='lv2 msg';tr.dataset.p=row.dataset.id;c.colSpan=cols;tr.appendChild(c);return tr;}
-function fill(row,tg,cols){
-if(row.dataset.loaded==='1'){Array.prototype.forEach.call(row.parentNode.rows,function(k){if(k.dataset.p===row.dataset.id)k.hidden=false;});return;}
-if(row.dataset.loading==='1')return;
-Array.prototype.forEach.call(row.parentNode.rows,function(k){if(k.dataset.p===row.dataset.id)k.remove();});
-row.dataset.loading='1';var msg=say(row,cols,'Loading episodes…');row.after(msg);
-loadShow(row.parentNode.rows[0]).then(function(by){delete row.dataset.loading;msg.remove();
-var prev=row;(by[row.dataset.season]||[]).forEach(function(r){var tr=epRow(r,row.dataset.id);tr.hidden=tg.getAttribute('aria-expanded')!=='true';prev.after(tr);prev=tr;});
-row.dataset.loaded='1';},function(err){delete row.dataset.loading;
-msg.textContent=err&&err.status===403?'Can\u2019t load the episodes: HolyArrs refused the request (the plugin needs the library.read permission, and you the right to see the library).':
-err&&err.status?'Can\u2019t load the episodes: HolyArrs answered '+err.status+'.':'Can\u2019t load the episodes: HolyArrs did not answer.';
-msg.hidden=tg.getAttribute('aria-expanded')!=='true';});}
-// A group is one <tbody>: a movie, or a show with its season and episode rows. Its first row is the one that counts.
+var by={};Fidelity.episodeRows((r.body&&r.body.episodes)||[],{year:item.year||0,runtime:item.rt||0}).forEach(function(x){(by[x.season]=by[x.season]||[]).push(x);});
+item.eps=by;}).catch(function(err){item.p=null;throw err;});
+return item.p;}
+function failure(err){return err&&err.status===403?'Can’t load the episodes: HolyArrs refused the request (the plugin needs the library.read permission, and you the right to see the library).':
+err&&err.status?'Can’t load the episodes: HolyArrs answered '+err.status+'.':'Can’t load the episodes: HolyArrs did not answer.';}
+
+// Rows. r is {film, year, note, ep, res, video, audio, chans, mbps, gb, limit:{head, short, detail}}.
+function cell(col,r,x){
+switch(col){
+case 'film':var c=td('film'),ft=document.createElement('div'),name=document.createElement('span');ft.className='ft';
+if(x){var b=document.createElement('button');b.type='button';b.className='tg';b.setAttribute('aria-expanded',x.open?'true':'false');b.setAttribute('aria-label','Show '+x.kids);
+b.innerHTML='<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';ft.appendChild(b);}
+name.className='t';name.textContent=name.title=r.film;ft.appendChild(name);
+if(r.year){var y=document.createElement('span');y.className='y';y.textContent=r.year;ft.appendChild(y);}
+c.appendChild(ft);return c;
+case 'note':var s=document.createElement('span'),n=td('n');s.className='score '+(r.note<5?'low':r.note<7?'mid':'hi');s.textContent=Math.round(r.note*10);n.appendChild(s);return n;
+case 'ep':return td('n',r.ep>0?r.ep:'');
+case 'res':return td('n',resLabel(r.res));
+case 'video':return td('hide-phone',codec(r.video));
+case 'audio':return td('hide-phone',codec(r.audio)+' '+r.chans);
+case 'mbps':return td('n hide-phone',r.mbps.toFixed(1));
+case 'gb':return td('n',r.gb.toFixed(1)+' GB');
+default:var w=td('why hide-phone'),bb=document.createElement('b');bb.textContent=r.limit.short.charAt(0).toUpperCase()+r.limit.short.slice(1);
+w.title=r.limit.head+'. '+r.limit.detail;w.appendChild(bb);w.appendChild(document.createTextNode(r.limit.detail));return w;}}
+function rowEl(kind,r,lvl,x){var tr=document.createElement('tr');tr.className='lv'+lvl;
+COLS[kind].forEach(function(c){tr.appendChild(cell(c,r,x));});if(x)tr.setAttribute('data-x','');return tr;}
+function say(kind,text){var tr=document.createElement('tr'),c=td('',text);tr.className='lv2 msg';c.colSpan=COLS[kind].length;tr.appendChild(c);return tr;}
+// A group is one <tbody>: a movie, or a show with the seasons it has open and their episodes.
+function groupEl(item){var g=document.createElement('tbody'),kind=item.k;g._item=item;
+g.appendChild(rowEl(kind,item.r,0,item.seasons?{open:item.open,kids:'seasons'}:null));
+if(item.open)item.seasons.forEach(function(s,i){var sr=rowEl(kind,s.r,1,{open:s.open,kids:'episodes'});sr.dataset.si=i;g.appendChild(sr);
+if(!s.open)return;
+if(s.state==='loading')g.appendChild(say(kind,'Loading episodes…'));
+else if(s.state==='error')g.appendChild(say(kind,s.err));
+else((item.eps&&item.eps[s.n])||[]).forEach(function(e){g.appendChild(rowEl(kind,e,2,null));});});
+item.el=g;return g;}
+function redraw(item){var old=item.el;if(!old||!old.isConnected)return;var had=old.contains(document.activeElement),ne=groupEl(item);old.replaceWith(ne);
+if(had){var b=ne.querySelector('.tg');if(b)b.focus();}}
+
+function movieItem(m){var r=Fidelity.scoreFile({size:m[2],runtime:m[3],year:m[1],res:m[4],video:m[5],audio:m[6],chans:m[7]});
+r.film=m[0];r.year=m[1];r.ep=0;
+return {k:'movie',r:r,hay:[m[0],m[1],resLabel(r.res),codec(r.video),codec(r.audio)].join(' ').toLowerCase()};}
+function showItem(o){var mk=function(x,year){return {film:x.n,year:year,note:x.nt,ep:x.ep,res:x.r,video:x.v,audio:x.a,chans:x.c,mbps:x.m,gb:x.g,limit:{short:x.w[0],head:x.w[1],detail:x.w[2]}};};
+var seasons=(o.ss||[]).map(function(s){return {r:mk(s,0),n:s.s,open:false,state:''};});
+return {k:'show',r:mk(o,o.y||0),id:o.id,year:o.y||0,rt:o.rt||0,open:false,seasons:seasons,
+hay:[o.n,o.y,resLabel(o.r),codec(o.v),codec(o.a)].concat(seasons.map(function(s){return s.r.film;})).join(' ').toLowerCase()};}
+
 function setup(kind){
 var card=document.querySelector('.card[data-kind="'+kind+'"]'),fl=document.querySelector('.fl[data-kind="'+kind+'"]'),
-t=card.querySelector('table'),ths=t.tHead.rows[0].cells,
-r=fl.querySelector('[data-f=r]'),v=fl.querySelector('[data-f=v]'),a=fl.querySelector('[data-f=a]'),empty=card.querySelector('[data-empty]'),n=t.tBodies.length;
-function groups(){return Array.prototype.slice.call(t.tBodies);}
-function filter(){var s=q.value.toLowerCase(),res=r.value,vc=v.value,ac=a.value;n=0;
-groups().forEach(function(g){var x=g.rows[0];
-var ok=(!s||g.textContent.toLowerCase().indexOf(s)>-1)&&(!res||x.dataset.res===res)&&(!vc||x.dataset.video===vc)&&(!ac||x.dataset.audio===ac);
-g.style.display=ok?'':'none';if(ok)n++;});
-empty.style.display=n?'none':'block';count();}
-function count(){cnt.textContent=n+' '+nouns[kind][n===1?0:1];}
-r.onchange=v.onchange=a.onchange=filter;
-function sortBy(c,asc){var num=ths[c].dataset.k==='n';
-var gs=groups();
-gs.sort(function(a,z){var A=a.rows[0].cells[c].dataset.v,Z=z.rows[0].cells[c].dataset.v;
-var d=num?(parseFloat(A)||0)-(parseFloat(Z)||0):A.localeCompare(Z,undefined,{numeric:true,sensitivity:'base'});
-return asc?d:-d});
-gs.forEach(function(x){t.appendChild(x)});
-Array.prototype.forEach.call(ths,function(h,i){var a=h.querySelector('.arrow');
-if(i===c){h.setAttribute('aria-sort',asc?'ascending':'descending');a.textContent=asc?'↑':'↓';}
-else{h.removeAttribute('aria-sort');}});}
-Array.prototype.forEach.call(ths,function(th,c){th.querySelector('button').onclick=function(){
-var asc=th.getAttribute('aria-sort')==='ascending'?false:th.getAttribute('aria-sort')==='descending'?true:(th.dataset.k==='s'||c===1);
-sortBy(c,asc);};});
-sortBy(1,true);
-// Opening a row shows the rows right under it (its data-p is the row's data-id); closing it closes everything below.
-function kids(row){if(!row.dataset.id)return [];return Array.prototype.filter.call(row.parentNode.rows,function(x){return x.dataset.p===row.dataset.id;});}
-function shut(row){var tg=row.querySelector('.tg');if(tg)tg.setAttribute('aria-expanded','false');kids(row).forEach(function(k){k.hidden=true;shut(k);});}
-t.addEventListener('click',function(e){var row=e.target.closest('tr[data-x]');if(!row||!t.contains(row))return;
-var tg=row.querySelector('.tg'),open=tg.getAttribute('aria-expanded')!=='true';
-if(!open){shut(row);return;}
-tg.setAttribute('aria-expanded','true');
-if(row.dataset.season===undefined){kids(row).forEach(function(k){k.hidden=false;});}else{fill(row,tg,ths.length);}});
-kinds[kind]={card:card,fl:fl,filter:filter,count:count};}
-setup('movie');setup('show');kinds.movie.count();
-q.oninput=function(){kinds[cur].filter();};
+t=card.querySelector('table'),ths=t.tHead.rows[0].cells,sent=card.querySelector('[data-sentinel]'),empty=card.querySelector('[data-empty]'),
+r=fl.querySelector('[data-f=r]'),v=fl.querySelector('[data-f=v]'),a=fl.querySelector('[data-f=a]'),
+st={items:(kind==='movie'?D.movies.map(movieItem):D.shows.map(showItem)),view:[],drawn:0,col:'note',asc:true};
+function val(it,c){var x=it.r;return c==='film'?x.film:c==='video'?codec(x.video):c==='audio'?codec(x.audio):c==='why'?x.limit.short:x[c];}
+function count(){var n=st.view.length;cnt.textContent=n.toLocaleString()+' '+nouns[kind][n===1?0:1];}
+function more(){var f=document.createDocumentFragment(),end=Math.min(st.drawn+CHUNK,st.view.length);
+for(var i=st.drawn;i<end;i++)f.appendChild(groupEl(st.view[i]));t.appendChild(f);st.drawn=end;}
+function near(){return sent.getBoundingClientRect().top<window.innerHeight+800;}
+function fill(){if(card.hidden)return;if(st.drawn===0&&st.view.length)more();while(st.drawn<st.view.length&&near())more();}
+function refresh(top){var s=q.value.toLowerCase(),res=r.value,vc=v.value,ac=a.value,c=st.col,num=NUM[c];
+st.view=st.items.filter(function(it){return(!s||it.hay.indexOf(s)>-1)&&(!res||String(it.r.res)===res)&&(!vc||it.r.video===vc)&&(!ac||it.r.audio===ac);});
+st.view.sort(function(x,z){var A=val(x,c),Z=val(z,c),d=num?A-Z:coll.compare(A,Z);return st.asc?d:-d;});
+while(t.tBodies.length)t.removeChild(t.tBodies[0]);st.drawn=0;
+empty.style.display=st.view.length?'none':'block';count();fill();if(top)window.scrollTo(0,0);}
+r.onchange=v.onchange=a.onchange=function(){refresh(true);};
+Array.prototype.forEach.call(ths,function(th){th.querySelector('button').onclick=function(){var c=th.dataset.col;
+st.asc=st.col===c?!st.asc:(th.dataset.k==='s'||c==='note');st.col=c;
+Array.prototype.forEach.call(ths,function(h){var ar=h.querySelector('.arrow');if(h===th){h.setAttribute('aria-sort',st.asc?'ascending':'descending');ar.textContent=st.asc?'↑':'↓';}else h.removeAttribute('aria-sort');});
+refresh(true);};});
+// A show opens into its seasons, a season into its episodes (read from HolyArrs the first time).
+t.addEventListener('click',function(e){var tr=e.target.closest('tr[data-x]');if(!tr||!t.contains(tr))return;
+var item=tr.parentNode._item;
+if(tr.dataset.si===undefined){item.open=!item.open;redraw(item);return;}
+var s=item.seasons[+tr.dataset.si];s.open=!s.open;
+if(s.open&&!item.eps){s.state='loading';redraw(item);
+loadShow(item).then(function(){item.hay+=' '+Object.keys(item.eps).map(function(k){return item.eps[k].map(function(x){return x.film;}).join(' ');}).join(' ').toLowerCase();
+item.seasons.forEach(function(x){if(x.state==='loading')x.state='';});redraw(item);},
+function(err){item.seasons.forEach(function(x){if(x.state==='loading'){x.state='error';x.err=failure(err);}});redraw(item);});}
+else redraw(item);});
+window.addEventListener('scroll',function(){if(cur===kind)fill();},{passive:true});
+window.addEventListener('resize',function(){if(cur===kind)fill();});
+kinds[kind]={card:card,fl:fl,refresh:refresh,fill:fill,count:count,st:st};}
+setup('movie');setup('show');kinds.movie.refresh();
+q.oninput=function(){kinds[cur].refresh(true);};
 Array.prototype.forEach.call(seg.querySelectorAll('button'),function(btn){btn.onclick=function(){
 cur=btn.dataset.k;
 Array.prototype.forEach.call(seg.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===btn?'true':'false');});
 for(var k in kinds){kinds[k].card.hidden=k!==cur;kinds[k].fl.hidden=k!==cur;}
-kinds[cur].filter();window.scrollTo(0,0);};});
+kinds[cur].refresh(true);};});
 Array.prototype.forEach.call(document.querySelectorAll('time.ts'),function(e){var d=new Date(e.getAttribute('datetime'));
 if(!isNaN(d))e.textContent=d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});});
 var dlg=document.getElementById('how');
@@ -292,87 +312,108 @@ func codecLabel(c string) string {
 	return strings.ToUpper(c)
 }
 
-var pageTmpl = template.Must(template.New("page").Funcs(template.FuncMap{
-	"vlabel": codecLabel,
-	"alabel": codecLabel,
-	"cls": func(n float64) string {
-		switch {
-		case n < 5:
-			return "low"
-		case n < 7:
-			return "mid"
-		default:
-			return "hi"
-		}
-	},
-}).Parse(pageHTML))
+var pageTmpl = template.Must(template.New("page").Parse(pageHTML))
 
+// pageRow is a row as the filters need it.
 type pageRow struct {
 	Row
-	Name     string
 	ResLabel string
-	Why      string // what holds the score back, in two or three words
-	Score    int    // the note out of 10, times 10
-	Lvl      int    // 0 for a movie or a show, 1 for a season, 2 for an episode
-	RowID    string // names a row that can open
-	Parent   string // the RowID of the row this one opens under, empty for a movie or a show
-	Open     bool   // the row can open into the rows under it
-	Kids     string // what it opens into, "seasons" or "episodes"
 }
 
-// kindPage is what the page needs to draw one table: the rows and the filters built from them.
-// Each group is a movie, or a show followed by its seasons and their episodes.
+// kindPage is what the server draws of one table: the filters, built from what the library really has.
+// The rows themselves are drawn by the page, from the data it carries.
 type kindPage struct {
 	Kind, Title, Noun string
 	Hidden            bool
 	Count             int
-	Groups            [][]pageRow
 	Res, Video, Audio []opt
 }
 
-func newPageRow(r Row, lvl int, id, parent string) pageRow {
-	pr := pageRow{Row: r, Name: r.Film, ResLabel: resLabel(r.Res), Score: int(math.Round(r.Note * 10)), Why: upperFirst(r.Limit.Short), Lvl: lvl, Parent: parent}
-	if n := len(r.Film) - len(yearSuffix(r)); n > 0 && r.Film[n:] == yearSuffix(r) {
-		pr.Name = r.Film[:n]
+func newKindPage(kind, title, noun string, hidden bool, src []Row) kindPage {
+	rows := make([]pageRow, 0, len(src))
+	for _, r := range src {
+		rows = append(rows, pageRow{Row: r, ResLabel: resLabel(r.Res)})
 	}
-	if len(r.Children) > 0 || lvl == 1 { // a show opens into its seasons, a season into its episodes
-		pr.Open, pr.RowID = true, id
-		pr.Kids = "seasons"
-		if lvl == 1 {
-			pr.Kids = "episodes"
-		}
-	}
-	return pr
+	k := kindPage{Kind: kind, Title: title, Noun: noun, Hidden: hidden, Count: len(rows)}
+	k.Res, k.Video, k.Audio = options(rows)
+	return k
 }
 
-func newKindPage(kind, title, noun string, hidden bool, src []Row) kindPage {
-	src = append([]Row(nil), src...)
-	sort.SliceStable(src, func(a, b int) bool { return src[a].Note < src[b].Note })
-	k := kindPage{Kind: kind, Title: title, Noun: noun, Hidden: hidden, Count: len(src)}
-	var heads []pageRow
-	for i, r := range src {
-		id := "g" + itoa(i)
-		head := newPageRow(r, 0, id, "")
-		heads = append(heads, head)
-		group := []pageRow{head}
-		for j, sr := range r.Children {
-			sid := id + "s" + itoa(j)
-			group = append(group, newPageRow(sr, 1, sid, id))
-		}
-		k.Groups = append(k.Groups, group)
+// pageShow is a show, or one of its seasons, as the page carries it: already scored, with short keys.
+// The episodes are not in it: the page reads them when a season opens.
+type pageShow struct {
+	N  string     `json:"n"`
+	Y  int        `json:"y,omitempty"`
+	ID int        `json:"id,omitempty"`
+	RT int        `json:"rt,omitempty"` // minutes an episode runs when the episode does not say
+	S  *int       `json:"s,omitempty"`  // the season's number, for a season
+	Nt float64    `json:"nt"`           // the note out of 10
+	Ep int        `json:"ep"`           // episodes with a file
+	R  int        `json:"r"`            // resolution
+	V  string     `json:"v"`            // video codec
+	A  string     `json:"a"`            // audio codec
+	C  string     `json:"c"`            // channels
+	M  float64    `json:"m"`            // Mbit/s
+	G  float64    `json:"g"`            // GB
+	W  [3]string  `json:"w"`            // what holds it back: short, head, detail
+	Ss []pageShow `json:"ss,omitempty"` // the seasons
+}
+
+func newPageShow(r Row) pageShow {
+	p := pageShow{N: displayName(r), Y: r.Year, ID: r.ID, RT: r.Runtime, Nt: r.Note, Ep: r.Episodes, R: r.Res, V: r.Video, A: r.Audio, C: r.Chans,
+		M: r.Mbps, G: r.GB, W: [3]string{r.Limit.Short, r.Limit.Head, r.Limit.Detail}}
+	for _, s := range r.Children {
+		sp := newPageShow(s)
+		n := s.Season
+		sp.S = &n
+		p.Ss = append(p.Ss, sp)
 	}
-	k.Res, k.Video, k.Audio = options(heads)
-	return k
+	return p
+}
+
+// displayName is a title without the year the library name ends with: the page shows the year apart.
+func displayName(r Row) string {
+	if n := len(r.Film) - len(yearSuffix(r)); n > 0 && r.Film[n:] == yearSuffix(r) {
+		return r.Film[:n]
+	}
+	return r.Film
+}
+
+// pageData is what the page carries to build its tables. A movie is one small record, [name, year,
+// size, running time, resolution, video, audio, channels], and the page scores it with score.js: that
+// is what keeps a library of tens of thousands of movies inside the 20 MB HolyArrs reads of a plugin's
+// answer. It is JSON that is safe inside a script element (< > & are escaped).
+func pageData(s *Snapshot) (template.JS, error) {
+	movies := make([][]any, 0, len(s.Rows))
+	for _, r := range sortedByNote(s.Rows) {
+		movies = append(movies, []any{displayName(r), r.Year, r.Size, r.Secs, r.Res, r.Video, r.Audio, r.Chans})
+	}
+	shows := make([]pageShow, 0, len(s.Shows))
+	for _, r := range sortedByNote(s.Shows) {
+		shows = append(shows, newPageShow(r))
+	}
+	b, err := json.Marshal(map[string]any{"movies": movies, "shows": shows})
+	return template.JS(b), err
+}
+
+func sortedByNote(rows []Row) []Row {
+	out := append([]Row(nil), rows...)
+	sort.SliceStable(out, func(a, b int) bool { return out[a].Note < out[b].Note })
+	return out
 }
 
 // RenderPage builds the page for a snapshot: the movies first, the TV shows behind the selector.
 func RenderPage(s *Snapshot) ([]byte, error) {
 	movies := newKindPage("movie", "Movie", "movie", false, s.Rows)
 	shows := newKindPage("show", "Show", "show", true, s.Shows)
+	data, err := pageData(s)
+	if err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
-	err := pageTmpl.Execute(&buf, map[string]any{
+	err = pageTmpl.Execute(&buf, map[string]any{
 		"At": s.At.Format("2006-01-02 15:04 UTC"), "AtISO": s.At.UTC().Format(time.RFC3339),
-		"Movies": movies, "Kinds": []kindPage{movies, shows}, "ScoreJS": template.JS(scoreJS),
+		"Movies": movies, "Kinds": []kindPage{movies, shows}, "ScoreJS": template.JS(scoreJS), "Data": data,
 	})
 	return buf.Bytes(), err
 }

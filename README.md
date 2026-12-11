@@ -19,7 +19,7 @@ The score looks at the file itself, not the release label:
 
 It is 85% video and 15% audio. A file still downloading is scored from its release name. A TV show's score is the average of its episode files, and a season's score is the average of its own episodes; its resolution and codecs are the ones most of its episodes have, and what holds it back is what holds back the most episodes. A file that holds two episodes (S01E01E02) counts once: each episode gets half of its size, so its bitrate and score are those of a normal episode.
 
-The page only carries the shows and their seasons, so it stays small with a big library. The episodes of a season are read from HolyArrs, through the page bridge, the first time the season opens. The score of an episode is then calculated in the page (`score.js`), the same way as in `score.go`; a test keeps the two the same (it needs Node, and is skipped without).
+The page does not carry finished rows, so it stays small with a big library (30,000 movies make a page of about 3 MB; HolyArrs reads at most 20 MB of a plugin's answer). It carries each movie as a small record and each show with its seasons, and builds the table as you scroll, 100 rows at a time. Sorting, the filters and the search work on the whole library, not only on the rows already drawn. The episodes of a season are read from HolyArrs, through the page bridge, the first time the season opens. The score of a movie or an episode is then calculated in the page (`score.js`), the same way as in `score.go`; a test keeps the two the same (it needs Node, and is skipped without).
 
 ## What holds a score back
 

@@ -29,6 +29,8 @@ type Row struct {
 	Limit     Limit   `json:"limit"`              // what holds the score back
 	Episodes  int     `json:"episodes"`           // for a show or a season, how many episode files the score averages; 0 otherwise
 	Children  []Row   `json:"children,omitempty"` // a show's seasons (the episodes are read by the page, when a season opens)
+	Size      int64   `json:"size,omitempty"`     // a movie's or an episode's file size in bytes, with Secs what the page scores it from
+	Secs      float64 `json:"secs,omitempty"`     // and its running time in seconds
 	Season    int     `json:"season"`             // for a season or an episode, its number (0 for the specials)
 	Runtime   int     `json:"runtime,omitempty"`  // for a show, the minutes an episode runs when the episode itself does not say
 }
@@ -398,7 +400,7 @@ func newRow(label string, f File, release string, est bool) Row {
 	return Row{
 		Film: label, Year: year, Note: f.Note(), Res: f.Res, Video: f.Video, Audio: f.Audio, Chans: f.Chans,
 		Mbps: round1(f.TotalMbps()), GB: round1(float64(f.Size) / 1e9), Release: release, Estimated: est,
-		Limit: f.Limit(),
+		Limit: f.Limit(), Size: f.Size, Secs: f.Runtime,
 	}
 }
 
