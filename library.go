@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -27,7 +28,9 @@ type Row struct {
 	ID        int     `json:"id"`                 // the HolyArrs title id, 0 for a made-up movie
 	Limit     Limit   `json:"limit"`              // what holds the score back
 	Episodes  int     `json:"episodes"`           // for a show or a season, how many episode files the score averages; 0 otherwise
-	Children  []Row   `json:"children,omitempty"` // a show's seasons, a season's episodes, lowest levels last
+	Children  []Row   `json:"children,omitempty"` // a show's seasons (the episodes are read by the page, when a season opens)
+	Season    int     `json:"season"`             // for a season or an episode, its number (0 for the specials)
+	Runtime   int     `json:"runtime,omitempty"`  // for a show, the minutes an episode runs when the episode itself does not say
 }
 
 // Snapshot is the whole scored library at one moment.
@@ -63,15 +66,19 @@ type apiFile struct {
 	MediaInfo   *apiMedia `json:"MediaInfo"`
 }
 
+// apiSlot is one version of an episode. Episodes that share one file (S01E01E02) share its file_id.
+type apiSlot struct {
+	FileID *int64   `json:"file_id"`
+	File   *apiFile `json:"file"`
+}
+
 // apiEpisode is one episode of a show, with the files of its versions (?files=1).
 type apiEpisode struct {
-	Season  int    `json:"season"`
-	Episode int    `json:"episode"`
-	Name    string `json:"name"`
-	Runtime *int   `json:"runtime"`
-	Slots   []struct {
-		File *apiFile `json:"file"`
-	} `json:"slots"`
+	Season  int       `json:"season"`
+	Episode int       `json:"episode"`
+	Name    string    `json:"name"`
+	Runtime *int      `json:"runtime"`
+	Slots   []apiSlot `json:"slots"`
 }
 
 type apiDownload struct {
@@ -194,51 +201,88 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	return snap, nil
 }
 
-// showRow scores a show from its episodes: one row for the show, one for each season under it and
-// one for each episode under that. Every level carries the average of the scores of the episodes
-// below it, so a show's score is the average of all its episodes, not of its seasons. The
-// resolution and the codecs are the ones most of those episodes have, the size is their sum, and
-// what holds the score back is what holds back the most of them. An episode with no file is left
-// out, and a show with no file at all gets no row.
-func showRow(t apiTitle, eps []apiEpisode) (Row, bool) {
-	bySeason := map[int][]Row{}
-	var seasons []int
-	var all []Row
+// episodeRows scores the episodes that have a file, in the order they come. The page does the same
+// in JavaScript when a season opens (score.js), and a test keeps the two the same.
+//
+// A file that holds several episodes (S01E01E02) is one file_id on each of them. Each episode gets its
+// share: the size divided by the number of episodes, and the running time of one episode, so the
+// bitrate and the score are those of a normal single episode and the file's size counts once.
+func episodeRows(t apiTitle, eps []apiEpisode) []Row {
+	type pick struct {
+		ep   apiEpisode
+		f    *apiFile
+		file int64
+	}
+	var picks []pick
+	share := map[int64]int{}
 	for _, e := range eps {
 		var best *apiFile
+		var id int64
 		for _, sl := range e.Slots {
 			f := sl.File
 			if f == nil || f.State != "present" || (f.Role != "" && f.Role != "main") {
 				continue
 			}
 			if best == nil || f.Size > best.Size {
-				best = f
+				best, id = f, 0
+				if sl.FileID != nil {
+					id = *sl.FileID
+				}
 			}
 		}
 		if best == nil {
 			continue
 		}
+		picks = append(picks, pick{e, best, id})
+		if id != 0 {
+			share[id]++
+		}
+	}
+	rows := make([]Row, 0, len(picks))
+	for _, p := range picks {
 		rt := float64(t.Runtime) * 60
-		if e.Runtime != nil && *e.Runtime > 0 {
-			rt = float64(*e.Runtime) * 60
+		if p.ep.Runtime != nil && *p.ep.Runtime > 0 {
+			rt = float64(*p.ep.Runtime) * 60
 		}
 		if rt == 0 {
 			rt = 45 * 60
 		}
-		label := fmt.Sprintf("S%02dE%02d", e.Season, e.Episode)
-		if e.Name != "" {
-			label += " · " + e.Name
+		file := fileFromCopy(p.f, t, rt)
+		if n := share[p.file]; p.file != 0 && n > 1 {
+			file.Size = int64(math.Round(float64(file.Size) / float64(n)))
+			if p.f.MediaInfo != nil && p.f.MediaInfo.Seconds > 0 {
+				file.Runtime /= float64(n) // the running time of the whole file, cut between its episodes
+			}
 		}
-		r := newRow(label, fileFromCopy(best, t, rt), best.ReleaseName, false)
-		r.Year = 0
-		if _, ok := bySeason[e.Season]; !ok {
-			seasons = append(seasons, e.Season)
+		label := fmt.Sprintf("S%02dE%02d", p.ep.Season, p.ep.Episode)
+		if p.ep.Name != "" {
+			label += " · " + p.ep.Name
 		}
-		bySeason[e.Season] = append(bySeason[e.Season], r)
-		all = append(all, r)
+		r := newRow(label, file, p.f.ReleaseName, false)
+		r.Year, r.Season = 0, p.ep.Season
+		rows = append(rows, r)
 	}
+	return rows
+}
+
+// showRow scores a show: one row for the show and one for each season under it. Each carries the
+// average of the scores of the episodes below it, so a show's score is the average of all its
+// episodes, not of its seasons. The resolution and the codecs are the ones most of those episodes
+// have, the size is their sum, and what holds the score back is what holds back the most of them.
+// The episodes themselves are not kept: the page reads them when a season opens. An episode with no
+// file is left out, and a show with no file at all gets no row.
+func showRow(t apiTitle, eps []apiEpisode) (Row, bool) {
+	all := episodeRows(t, eps)
 	if len(all) == 0 {
 		return Row{}, false
+	}
+	bySeason := map[int][]Row{}
+	var seasons []int
+	for _, r := range all {
+		if _, ok := bySeason[r.Season]; !ok {
+			seasons = append(seasons, r.Season)
+		}
+		bySeason[r.Season] = append(bySeason[r.Season], r)
 	}
 	sort.SliceStable(seasons, func(a, b int) bool { // specials (season 0) come last
 		x, y := seasons[a], seasons[b]
@@ -248,14 +292,14 @@ func showRow(t apiTitle, eps []apiEpisode) (Row, bool) {
 		return x < y
 	})
 	show := aggregate(fmt.Sprintf("%s (%d)", t.Name, t.Year), all)
-	show.Year, show.ID = t.Year, t.ID
+	show.Year, show.ID, show.Runtime = t.Year, t.ID, t.Runtime
 	for _, n := range seasons {
 		label := fmt.Sprintf("Season %d", n)
 		if n == 0 {
 			label = "Specials"
 		}
 		sr := aggregate(label, bySeason[n])
-		sr.Children = bySeason[n]
+		sr.Season = n
 		show.Children = append(show.Children, sr)
 	}
 	return show, true

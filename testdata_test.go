@@ -30,9 +30,7 @@ func demoShows() []Row {
 		for e := 1; e <= count; e++ {
 			f := file(size+int64(e%3)*size/5, w, h, v, a, ch)
 			ep := apiEpisode{Season: n, Episode: e, Name: "Episode " + itoa(e)}
-			ep.Slots = append(ep.Slots, struct {
-				File *apiFile `json:"file"`
-			}{&f})
+			ep.Slots = append(ep.Slots, apiSlot{File: &f})
 			out = append(out, ep)
 		}
 		return out

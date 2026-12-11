@@ -2,12 +2,18 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"html/template"
 	"math"
 	"sort"
 	"strings"
 	"time"
 )
+
+// scoreJS scores an episode in the page, the same way score.go does. See score.js.
+//
+//go:embed score.js
+var scoreJS string
 
 // The look follows HolyArrs itself: its design tokens (colours, radii, type) and its table
 // (rounded card, sticky header, hover row). HolyArrs follows the system light/dark setting,
@@ -86,6 +92,7 @@ tr[data-x]{cursor:pointer}
 .lv2 td.film{font-weight:400;font-size:13px}
 .lv1 .ft{padding-left:22px}.lv2 .ft{padding-left:44px}
 tr[hidden]{display:none}
+.msg td{color:var(--text-muted)}
 /* One line per row. A long title is cut with an ellipsis (the year stays), as is the reason in the last column. */
 .ft{display:flex;align-items:baseline;gap:6px;max-width:var(--title-w)}
 .ft .t{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -147,7 +154,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <th data-k="n" class="n"><button type="button">Size <span class="arrow">↑</span></button></th>
 <th data-k="s" class="hide-phone"><button type="button">What holds it back <span class="arrow">↑</span></button></th>
 </tr></thead>
-{{$kind := .Kind}}{{range .Groups}}<tbody>{{range .}}<tr class="lv{{.Lvl}}" data-res="{{.Res}}" data-video="{{.Video}}" data-audio="{{.Audio}}" data-id="{{.RowID}}"{{if .Parent}} data-p="{{.Parent}}" hidden{{end}}{{if .Open}} data-x{{end}}>
+{{$kind := .Kind}}{{range .Groups}}<tbody>{{range .}}<tr class="lv{{.Lvl}}" data-res="{{.Res}}" data-video="{{.Video}}" data-audio="{{.Audio}}" data-id="{{.RowID}}"{{if and (eq .Lvl 0) (eq $kind "show")}} data-title="{{.ID}}" data-year="{{.Year}}" data-rt="{{.Runtime}}"{{end}}{{if eq .Lvl 1}} data-season="{{.Season}}"{{end}}{{if .Parent}} data-p="{{.Parent}}" hidden{{end}}{{if .Open}} data-x{{end}}>
 <td class="film" data-v="{{.Name}}"><div class="ft">{{if .Open}}<button type="button" class="tg" aria-expanded="false" aria-label="Show {{.Kids}}"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>{{end}}<span class="t" title="{{.Name}}">{{.Name}}</span>{{if .Year}}<span class="y">{{.Year}}</span>{{end}}</div></td>
 <td class="n" data-v="{{.Score}}"><span class="score {{cls .Note}}">{{.Score}}</span></td>
 {{if eq $kind "show"}}<td class="n" data-v="{{.Episodes}}">{{if .Episodes}}{{.Episodes}}{{end}}</td>
@@ -176,10 +183,48 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 </div>
 <p class="foot">Scores updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></p>
 </dialog>
+<script>{{.ScoreJS}}</script>
 <script>
 (function(){
 var q=document.getElementById('q'),cnt=document.getElementById('count'),seg=document.getElementById('seg'),
 nouns={movie:['movie','movies'],show:['show','shows']},kinds={},cur='movie';
+// The episodes are not in the page: the first time a season opens, the page asks HolyArrs for the show's
+// episodes through the bridge (a message to the parent window, answered with the same id), scores them
+// here and keeps the rows of every season of that show. The bridge works as long as the page is open,
+// unlike the address the page itself was loaded from.
+var pend={},seq=0,loaded={};
+window.addEventListener('message',function(e){if(e.source!==parent||parent===window)return;var d=e.data;
+if(!d||typeof d.id!=='number'||!pend[d.id])return;var p=pend[d.id];delete pend[d.id];clearTimeout(p.t);p.done(d);});
+function bridge(path){return new Promise(function(done,fail){
+if(parent===window){fail({none:true});return;}
+var id=++seq;pend[id]={done:done,t:setTimeout(function(){delete pend[id];fail({none:true});},60000)};
+parent.postMessage({id:id,method:'GET',path:path},'*');});}
+function loadShow(head){var id=head.dataset.title;if(loaded[id])return loaded[id];
+loaded[id]=bridge('/api/v1/titles/'+encodeURIComponent(id)+'/episodes?files=1').then(function(r){
+if(r.status!==200)throw {status:r.status};
+var by={};Fidelity.episodeRows((r.body&&r.body.episodes)||[],{year:+head.dataset.year||0,runtime:+head.dataset.rt||0}).forEach(function(x){(by[x.season]=by[x.season]||[]).push(x);});
+return by;}).catch(function(err){delete loaded[id];throw err;});
+return loaded[id];}
+function td(cls,text){var c=document.createElement('td');if(cls)c.className=cls;if(text!=null)c.textContent=text;return c;}
+function codec(c){return c==='h264'?'H.264':c==='dtshd'?'DTS-HD':c.toUpperCase();}
+function epRow(r,pid){var tr=document.createElement('tr');tr.className='lv2';tr.dataset.p=pid;
+var film=td('film'),ft=document.createElement('div'),name=document.createElement('span');ft.className='ft';name.className='t';name.textContent=name.title=r.film;ft.appendChild(name);film.appendChild(ft);
+var n=Math.round(r.note*10),sc=document.createElement('span'),sd=td('n');sc.className='score '+(r.note<5?'low':r.note<7?'mid':'hi');sc.textContent=n;sd.appendChild(sc);
+var why=td('why hide-phone'),b=document.createElement('b');b.textContent=r.limit.short.charAt(0).toUpperCase()+r.limit.short.slice(1);why.title=r.limit.head+'. '+r.limit.detail;why.appendChild(b);why.appendChild(document.createTextNode(r.limit.detail));
+[film,sd,td('n'),td('n',r.res>=2160?'4K':r.res+'p'),td('hide-phone',codec(r.video)),td('hide-phone',codec(r.audio)+' '+r.chans),td('n hide-phone',r.mbps.toFixed(1)),td('n',r.gb.toFixed(1)+' GB'),why].forEach(function(c){tr.appendChild(c);});
+return tr;}
+function say(row,cols,text){var tr=document.createElement('tr'),c=td('',text);tr.className='lv2 msg';tr.dataset.p=row.dataset.id;c.colSpan=cols;tr.appendChild(c);return tr;}
+function fill(row,tg,cols){
+if(row.dataset.loaded==='1'){Array.prototype.forEach.call(row.parentNode.rows,function(k){if(k.dataset.p===row.dataset.id)k.hidden=false;});return;}
+if(row.dataset.loading==='1')return;
+Array.prototype.forEach.call(row.parentNode.rows,function(k){if(k.dataset.p===row.dataset.id)k.remove();});
+row.dataset.loading='1';var msg=say(row,cols,'Loading episodes…');row.after(msg);
+loadShow(row.parentNode.rows[0]).then(function(by){delete row.dataset.loading;msg.remove();
+var prev=row;(by[row.dataset.season]||[]).forEach(function(r){var tr=epRow(r,row.dataset.id);tr.hidden=tg.getAttribute('aria-expanded')!=='true';prev.after(tr);prev=tr;});
+row.dataset.loaded='1';},function(err){delete row.dataset.loading;
+msg.textContent=err&&err.status===403?'Can\u2019t load the episodes: HolyArrs refused the request (the plugin needs the library.read permission, and you the right to see the library).':
+err&&err.status?'Can\u2019t load the episodes: HolyArrs answered '+err.status+'.':'Can\u2019t load the episodes: HolyArrs did not answer.';
+msg.hidden=tg.getAttribute('aria-expanded')!=='true';});}
 // A group is one <tbody>: a movie, or a show with its season and episode rows. Its first row is the one that counts.
 function setup(kind){
 var card=document.querySelector('.card[data-kind="'+kind+'"]'),fl=document.querySelector('.fl[data-kind="'+kind+'"]'),
@@ -207,11 +252,13 @@ var asc=th.getAttribute('aria-sort')==='ascending'?false:th.getAttribute('aria-s
 sortBy(c,asc);};});
 sortBy(1,true);
 // Opening a row shows the rows right under it (its data-p is the row's data-id); closing it closes everything below.
-function kids(row){return Array.prototype.filter.call(row.parentNode.rows,function(x){return x.dataset.p===row.dataset.id;});}
+function kids(row){if(!row.dataset.id)return [];return Array.prototype.filter.call(row.parentNode.rows,function(x){return x.dataset.p===row.dataset.id;});}
 function shut(row){var tg=row.querySelector('.tg');if(tg)tg.setAttribute('aria-expanded','false');kids(row).forEach(function(k){k.hidden=true;shut(k);});}
 t.addEventListener('click',function(e){var row=e.target.closest('tr[data-x]');if(!row||!t.contains(row))return;
 var tg=row.querySelector('.tg'),open=tg.getAttribute('aria-expanded')!=='true';
-if(open){tg.setAttribute('aria-expanded','true');kids(row).forEach(function(k){k.hidden=false;});}else{shut(row);}});
+if(!open){shut(row);return;}
+tg.setAttribute('aria-expanded','true');
+if(row.dataset.season===undefined){kids(row).forEach(function(k){k.hidden=false;});}else{fill(row,tg,ths.length);}});
 kinds[kind]={card:card,fl:fl,filter:filter,count:count};}
 setup('movie');setup('show');kinds.movie.count();
 q.oninput=function(){kinds[cur].filter();};
@@ -288,7 +335,7 @@ func newPageRow(r Row, lvl int, id, parent string) pageRow {
 	if n := len(r.Film) - len(yearSuffix(r)); n > 0 && r.Film[n:] == yearSuffix(r) {
 		pr.Name = r.Film[:n]
 	}
-	if len(r.Children) > 0 {
+	if len(r.Children) > 0 || lvl == 1 { // a show opens into its seasons, a season into its episodes
 		pr.Open, pr.RowID = true, id
 		pr.Kids = "seasons"
 		if lvl == 1 {
@@ -311,9 +358,6 @@ func newKindPage(kind, title, noun string, hidden bool, src []Row) kindPage {
 		for j, sr := range r.Children {
 			sid := id + "s" + itoa(j)
 			group = append(group, newPageRow(sr, 1, sid, id))
-			for _, er := range sr.Children {
-				group = append(group, newPageRow(er, 2, "", sid))
-			}
 		}
 		k.Groups = append(k.Groups, group)
 	}
@@ -328,7 +372,7 @@ func RenderPage(s *Snapshot) ([]byte, error) {
 	var buf bytes.Buffer
 	err := pageTmpl.Execute(&buf, map[string]any{
 		"At": s.At.Format("2006-01-02 15:04 UTC"), "AtISO": s.At.UTC().Format(time.RFC3339),
-		"Movies": movies, "Kinds": []kindPage{movies, shows},
+		"Movies": movies, "Kinds": []kindPage{movies, shows}, "ScoreJS": template.JS(scoreJS),
 	})
 	return buf.Bytes(), err
 }

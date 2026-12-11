@@ -368,16 +368,12 @@ func TestShowRowAveragesItsEpisodes(t *testing.T) {
 	ep := func(season, n int, size int64, h int, v string) apiEpisode {
 		f := apiFile{State: "present", Role: "main", Size: size, MediaInfo: &apiMedia{Width: h * 16 / 9, Height: h, VCodec: v, ACodec: "aac", AChans: "2.0", Seconds: 2700}}
 		e := apiEpisode{Season: season, Episode: n, Name: "Ep"}
-		e.Slots = append(e.Slots, struct {
-			File *apiFile `json:"file"`
-		}{&f})
+		e.Slots = append(e.Slots, apiSlot{File: &f})
 		return e
 	}
 	show := apiTitle{ID: 7, Name: "Show", Year: 2020, Kind: "show", Runtime: 45}
 	eps := []apiEpisode{ep(2, 1, 5_000_000_000, 1080, "hevc"), ep(1, 1, 1_000_000_000, 1080, "h264"), ep(1, 2, 1_000_000_000, 1080, "h264"), ep(0, 1, 500_000_000, 720, "h264"),
-		{Season: 3, Episode: 1, Slots: []struct {
-			File *apiFile `json:"file"`
-		}{{File: &apiFile{State: "missing", Role: "main"}}}}}
+		{Season: 3, Episode: 1, Slots: []apiSlot{{File: &apiFile{State: "missing", Role: "main"}}}}}
 	r, ok := showRow(show, eps)
 	if !ok {
 		t.Fatal("a show with files gets a row")
@@ -401,7 +397,7 @@ func TestShowRowAveragesItsEpisodes(t *testing.T) {
 		t.Fatalf("seasons = %v", names)
 	}
 	s1 := r.Children[0]
-	if s1.Episodes != 2 || len(s1.Children) != 2 || !near(s1.Note, note(eps[1])) || s1.Children[0].Film != "S01E01 · Ep" {
+	if s1.Episodes != 2 || s1.Season != 1 || len(s1.Children) != 0 || !near(s1.Note, note(eps[1])) {
 		t.Errorf("season 1 = %+v", s1)
 	}
 	if _, ok := showRow(show, []apiEpisode{eps[4]}); ok {
@@ -415,10 +411,14 @@ func TestPageHasTheSelectorAndBothKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(b)
-	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `data-x`, `aria-label="Show seasons"`, `aria-label="Show episodes"`, "Season 2", "S02E03 · Episode 3", `placeholder="Search"`} {
+	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `data-x`, `aria-label="Show seasons"`, `aria-label="Show episodes"`, "Season 2", `data-season="2"`, `data-title=`, `placeholder="Search"`, "Fidelity.episodeRows"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("page is missing %q", want)
 		}
+	}
+	// The episodes are not in the page: it reads them when a season opens.
+	if strings.Contains(out, "S02E03") {
+		t.Error("the page carries episode rows")
 	}
 	// The home and movie page cards stay about movies.
 	if strings.Contains(WidgetCard(demoSnapshot()).Title+fmtRows(WidgetCard(demoSnapshot())), "Sample Series") {

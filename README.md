@@ -17,7 +17,9 @@ The score looks at the file itself, not the release label:
 - the age of the film (older films need less bitrate to look good),
 - the audio codec and channels.
 
-It is 85% video and 15% audio. A file still downloading is scored from its release name. A TV show's score is the average of its episode files, and a season's score is the average of its own episodes; its resolution and codecs are the ones most of its episodes have, and what holds it back is what holds back the most episodes.
+It is 85% video and 15% audio. A file still downloading is scored from its release name. A TV show's score is the average of its episode files, and a season's score is the average of its own episodes; its resolution and codecs are the ones most of its episodes have, and what holds it back is what holds back the most episodes. A file that holds two episodes (S01E01E02) counts once: each episode gets half of its size, so its bitrate and score are those of a normal episode.
+
+The page only carries the shows and their seasons, so it stays small with a big library. The episodes of a season are read from HolyArrs, through the page bridge, the first time the season opens. The score of an episode is then calculated in the page (`score.js`), the same way as in `score.go`; a test keeps the two the same (it needs Node, and is skipped without).
 
 ## What holds a score back
 
@@ -35,7 +37,7 @@ The card on a movie page names the one thing that would lift the score most, wit
 | `pages.add` | Adds the Fidelity page, which opens from the plugin's card on the Plugins page |
 | `pages.home-widget` | Shows the card on Home |
 | `pages.title-section` | Shows the card on each movie page. HolyArrs tells the plugin which movie page is open, and the install screen says so |
-| `library.read` | Reads your movies and their files |
+| `library.read` | Reads your movies, shows and their files. A season's episodes are read when you open it |
 | `downloads.read` | Scores files that are still downloading |
 
 The plugin only reads. It calls no outside website.
