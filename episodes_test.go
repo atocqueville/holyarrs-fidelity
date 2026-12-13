@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -260,5 +261,52 @@ func TestScoreJSMatchesGoForMovies(t *testing.T) {
 	}
 	if bad > 0 {
 		t.Errorf("%d of %d movies differ between score.js and the Go score", bad, len(files))
+	}
+}
+
+// The Home figure is the average score of every file: a movie counts for one and an episode counts for one, so a
+// show of 200 episodes weighs 200 times a movie, whatever its seasons are.
+func TestTheHomeAverageCountsEveryFileOnce(t *testing.T) {
+	movie := newRow("Movie (2015)", File{Size: 9_000_000_000, Runtime: 7200, Year: 2015, Res: 2160, Video: "hevc", Audio: "eac3", Chans: "5.1"}, "", false)
+	show := apiTitle{ID: 9, Name: "Show", Year: 2020, Kind: "show", Runtime: 45}
+	var eps []apiEpisode
+	for i := 1; i <= 20; i++ { // two seasons of ten small, poor files and a few fine ones
+		size := int64(300_000_000)
+		if i%5 == 0 {
+			size = 3_000_000_000
+		}
+		eps = append(eps, episodeFile((i-1)/10+1, (i-1)%10+1, int64(100+i), size, 720, "h264", "ac3", "2.0", 2700))
+	}
+	row, ok := showRow(show, eps)
+	if !ok {
+		t.Fatal("no show row")
+	}
+	sum, weak := score100(movie.Note), 0
+	if score100(movie.Note) < lowScore {
+		weak++
+	}
+	for _, e := range episodeRows(show, eps) {
+		sum += score100(e.Note)
+		if score100(e.Note) < lowScore {
+			weak++
+		}
+	}
+	want := fmt.Sprint(int(math.Round(float64(sum) / 21)))
+	c := WidgetCard(&Snapshot{Rows: []Row{movie}, Shows: []Row{row}})
+	if got := c.Rows[0].Value; got != want {
+		t.Errorf("the average over 1 movie and 20 episodes is %s, the card says %s", want, got)
+	}
+	if !strings.Contains(c.Rows[0].Sub, "1 movie and 20 episodes") || weak == 0 || !strings.Contains(c.Rows[0].Sub, fmt.Sprintf("%d files under 70", weak)) {
+		t.Errorf("the line under the figure: %q (%d weak files expected)", c.Rows[0].Sub, weak)
+	}
+	// Only shows, only movies, and nothing.
+	if v := WidgetCard(&Snapshot{Shows: []Row{row}}).Rows[0].Value; v != fmt.Sprint(int(math.Round(float64(sum-score100(movie.Note))/20))) {
+		t.Errorf("a library of shows only: %s", v)
+	}
+	if v := WidgetCard(&Snapshot{Rows: []Row{movie}}).Rows[0]; v.Value != fmt.Sprint(score100(movie.Note)) || strings.Contains(v.Sub, "episode") {
+		t.Errorf("a library of movies only: %+v", v)
+	}
+	if c := WidgetCard(&Snapshot{}); c.Rows[0].Value != "" || !strings.Contains(c.Rows[0].Text, "No file") {
+		t.Errorf("an empty library: %+v", c)
 	}
 }

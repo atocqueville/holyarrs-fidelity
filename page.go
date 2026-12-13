@@ -81,7 +81,13 @@ tbody tr:hover td{background:var(--surface-2)}
 td.n{white-space:nowrap}
 td.film{font-weight:600;font-size:15px}
 /* A show opens into its seasons, a season into its episodes: each level is indented and a little quieter. */
-tr[data-x]{cursor:pointer}
+tr[data-x],tr[data-to]{cursor:pointer}
+/* A movie or an episode opens its page in the library: its name is the control, the whole row answers the click. */
+.lk{all:unset;box-sizing:border-box;min-width:0;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.lk:hover,.lk:focus-visible{text-decoration:underline}
+.lk:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:5;max-width:90vw;background:var(--surface-3);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--r-btn);padding:10px 14px;font-size:13px}
+.toast[hidden]{display:none}
 .tg{all:unset;box-sizing:border-box;flex:none;width:16px;height:16px;display:grid;place-items:center;color:var(--text-muted);align-self:center}
 .tg svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
 .tg[aria-expanded=true] svg{transform:rotate(90deg)}
@@ -156,6 +162,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 </tr></thead></table>
 <div data-sentinel></div>
 <div class="empty" data-empty>No {{.Noun}} matches.</div></div>{{end}}
+<div class="toast" id="toast" role="status" hidden></div>
 <dialog id="how" aria-label="How the score is calculated">
 <div class="mh"><h2>How the score is calculated</h2><button type="button" class="x" id="close" aria-label="Close">✕</button></div>
 <p class="lead">Every file is scored out of 100: <b>85% video</b> and <b>15% audio</b>. A TV show gets the average score of its episodes.</p>
@@ -199,11 +206,20 @@ parent.postMessage({id:id,method:'GET',path:path},'*');});}
 function loadShow(item){if(item.p)return item.p;
 item.p=bridge('/api/v1/titles/'+encodeURIComponent(item.id)+'/episodes?files=1').then(function(r){
 if(r.status!==200)throw {status:r.status};
-var by={};Fidelity.episodeRows((r.body&&r.body.episodes)||[],{year:item.year||0,runtime:item.rt||0}).forEach(function(x){(by[x.season]=by[x.season]||[]).push(x);});
+var by={};Fidelity.episodeRows((r.body&&r.body.episodes)||[],{year:item.year||0,runtime:item.rt||0}).forEach(function(x){x.to=item.id;(by[x.season]=by[x.season]||[]).push(x);});
 item.eps=by;}).catch(function(err){item.p=null;throw err;});
 return item.p;}
 function failure(err){return err&&err.status===403?'Can’t load the episodes: HolyArrs refused the request (the plugin needs the library.read permission, and you the right to see the library).':
 err&&err.status?'Can’t load the episodes: HolyArrs answered '+err.status+'.':'Can’t load the episodes: HolyArrs did not answer.';}
+
+// A movie or an episode opens its page in the library: a message to the parent window, which HolyArrs honours right
+// after a click, for a plugin page it knows. An episode has no page of its own, so it opens its show.
+var toastTimer;
+function toast(text){var n=document.getElementById('toast');n.textContent=text;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(function(){n.hidden=true;},5000);}
+function openTitle(id){if(parent===window||!id)return;var i=++seq;
+pend[i]={done:function(d){if(d.status!==200)toast('HolyArrs would not open that page.');},
+t:setTimeout(function(){delete pend[i];toast('This HolyArrs can’t open a library page from a plugin page. Update HolyArrs to use the links.');},2500)};
+parent.postMessage({id:i,open:'/library/'+id},'*');}
 
 // Rows. r is {film, year, note, ep, res, video, audio, chans, mbps, gb, limit:{head, short, detail}}.
 function cell(col,r,x){
@@ -211,7 +227,8 @@ switch(col){
 case 'film':var c=td('film'),ft=document.createElement('div'),name=document.createElement('span');ft.className='ft';
 if(x){var b=document.createElement('button');b.type='button';b.className='tg';b.setAttribute('aria-expanded',x.open?'true':'false');b.setAttribute('aria-label','Show '+x.kids);
 b.innerHTML='<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>';ft.appendChild(b);}
-name.className='t';name.textContent=name.title=r.film;ft.appendChild(name);
+if(r.to){name=document.createElement('button');name.type='button';name.className='t lk';}else name.className='t';
+name.textContent=name.title=r.film;ft.appendChild(name);
 if(r.year){var y=document.createElement('span');y.className='y';y.textContent=r.year;ft.appendChild(y);}
 c.appendChild(ft);return c;
 case 'note':var s=document.createElement('span'),n=td('n');s.className='score '+(r.note<5?'low':r.note<7?'mid':'hi');s.textContent=Math.round(r.note*10);n.appendChild(s);return n;
@@ -224,7 +241,7 @@ case 'gb':return td('n',r.gb.toFixed(1)+' GB');
 default:var w=td('why hide-phone'),bb=document.createElement('b');bb.textContent=r.limit.short.charAt(0).toUpperCase()+r.limit.short.slice(1);
 w.title=r.limit.head+'. '+r.limit.detail;w.appendChild(bb);w.appendChild(document.createTextNode(r.limit.detail));return w;}}
 function rowEl(kind,r,lvl,x){var tr=document.createElement('tr');tr.className='lv'+lvl;
-COLS[kind].forEach(function(c){tr.appendChild(cell(c,r,x));});if(x)tr.setAttribute('data-x','');return tr;}
+COLS[kind].forEach(function(c){tr.appendChild(cell(c,r,x));});if(x)tr.setAttribute('data-x','');if(r.to)tr.setAttribute('data-to',r.to);return tr;}
 function say(kind,text){var tr=document.createElement('tr'),c=td('',text);tr.className='lv2 msg';c.colSpan=COLS[kind].length;tr.appendChild(c);return tr;}
 // A group is one <tbody>: a movie, or a show with the seasons it has open and their episodes.
 function groupEl(item){var g=document.createElement('tbody'),kind=item.k;g._item=item;
@@ -239,7 +256,7 @@ function redraw(item){var old=item.el;if(!old||!old.isConnected)return;var had=o
 if(had){var b=ne.querySelector('.tg');if(b)b.focus();}}
 
 function movieItem(m){var r=Fidelity.scoreFile({size:m[2],runtime:m[3],year:m[1],res:m[4],video:m[5],audio:m[6],chans:m[7]});
-r.film=m[0];r.year=m[1];r.ep=0;
+r.film=m[0];r.year=m[1];r.ep=0;r.to=m[8]||0;
 return {k:'movie',r:r,hay:[m[0],m[1],resLabel(r.res),codec(r.video),codec(r.audio)].join(' ').toLowerCase()};}
 function showItem(o){var mk=function(x,year){return {film:x.n,year:year,note:x.nt,ep:x.ep,res:x.r,video:x.v,audio:x.a,chans:x.c,mbps:x.m,gb:x.g,limit:{short:x.w[0],head:x.w[1],detail:x.w[2]}};};
 var seasons=(o.ss||[]).map(function(s){return {r:mk(s,0),n:s.s,open:false,state:''};});
@@ -268,7 +285,8 @@ st.asc=st.col===c?!st.asc:(th.dataset.k==='s'||c==='note');st.col=c;
 Array.prototype.forEach.call(ths,function(h){var ar=h.querySelector('.arrow');if(h===th){h.setAttribute('aria-sort',st.asc?'ascending':'descending');ar.textContent=st.asc?'↑':'↓';}else h.removeAttribute('aria-sort');});
 refresh(true);};});
 // A show opens into its seasons, a season into its episodes (read from HolyArrs the first time).
-t.addEventListener('click',function(e){var tr=e.target.closest('tr[data-x]');if(!tr||!t.contains(tr))return;
+t.addEventListener('click',function(e){var go=e.target.closest('tr[data-to]');if(go&&t.contains(go)){openTitle(+go.dataset.to);return;}
+var tr=e.target.closest('tr[data-x]');if(!tr||!t.contains(tr))return;
 var item=tr.parentNode._item;
 if(tr.dataset.si===undefined){item.open=!item.open;redraw(item);return;}
 var s=item.seasons[+tr.dataset.si];s.open=!s.open;
@@ -380,13 +398,13 @@ func displayName(r Row) string {
 }
 
 // pageData is what the page carries to build its tables. A movie is one small record, [name, year,
-// size, running time, resolution, video, audio, channels], and the page scores it with score.js: that
+// size, running time, resolution, video, audio, channels, title id], and the page scores it with score.js: that
 // is what keeps a library of tens of thousands of movies inside the 20 MB HolyArrs reads of a plugin's
 // answer. It is JSON that is safe inside a script element (< > & are escaped).
 func pageData(s *Snapshot) (template.JS, error) {
 	movies := make([][]any, 0, len(s.Rows))
 	for _, r := range sortedByNote(s.Rows) {
-		movies = append(movies, []any{displayName(r), r.Year, r.Size, r.Secs, r.Res, r.Video, r.Audio, r.Chans})
+		movies = append(movies, []any{displayName(r), r.Year, r.Size, r.Secs, r.Res, r.Video, r.Audio, r.Chans, r.ID})
 	}
 	shows := make([]pageShow, 0, len(s.Shows))
 	for _, r := range sortedByNote(s.Shows) {

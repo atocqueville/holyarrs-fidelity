@@ -31,6 +31,8 @@ type Row struct {
 	Children  []Row   `json:"children,omitempty"` // a show's seasons (the episodes are read by the page, when a season opens)
 	Size      int64   `json:"size,omitempty"`     // a movie's or an episode's file size in bytes, with Secs what the page scores it from
 	Secs      float64 `json:"secs,omitempty"`     // and its running time in seconds
+	Points    int     `json:"points,omitempty"`   // for a show or a season, the sum of its episodes' scores out of 100 (each one rounded)
+	Weak      int     `json:"weak,omitempty"`     // and how many of those episodes score under lowScore
 	Season    int     `json:"season"`             // for a season or an episode, its number (0 for the specials)
 	Runtime   int     `json:"runtime,omitempty"`  // for a show, the minutes an episode runs when the episode itself does not say
 }
@@ -311,7 +313,12 @@ func showRow(t apiTitle, eps []apiEpisode) (Row, bool) {
 // codecs, the sum of the sizes and the one thing that holds back the most of them.
 func aggregate(label string, eps []Row) Row {
 	var note, mbps, gb float64
+	var points, weak int
 	for _, e := range eps {
+		points += score100(e.Note)
+		if score100(e.Note) < lowScore {
+			weak++
+		}
 		note += e.Note
 		mbps += e.Mbps
 		gb += e.GB
@@ -324,7 +331,7 @@ func aggregate(label string, eps []Row) Row {
 		Video: mostCommon(eps, func(e Row) string { return e.Video }),
 		Audio: mostCommon(eps, func(e Row) string { return e.Audio }),
 		Chans: mostCommon(eps, func(e Row) string { return e.Chans }),
-		Mbps:  round1(mbps / n), GB: round1(gb), Episodes: len(eps),
+		Mbps:  round1(mbps / n), GB: round1(gb), Episodes: len(eps), Points: points, Weak: weak,
 	}
 	k := 0
 	for _, e := range eps {
