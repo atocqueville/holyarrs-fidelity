@@ -281,29 +281,24 @@ func TestTheHomeAverageCountsEveryFileOnce(t *testing.T) {
 	if !ok {
 		t.Fatal("no show row")
 	}
-	sum, weak := score100(movie.Note), 0
-	if score100(movie.Note) < lowScore {
-		weak++
-	}
+	msum, ssum := score100(movie.Note), 0
 	for _, e := range episodeRows(show, eps) {
-		sum += score100(e.Note)
-		if score100(e.Note) < lowScore {
-			weak++
-		}
+		ssum += score100(e.Note)
 	}
-	want := fmt.Sprint(int(math.Round(float64(sum) / 21)))
+	want := fmt.Sprint(int(math.Round(float64(msum+ssum) / 21)))
 	c := WidgetCard(&Snapshot{Rows: []Row{movie}, Shows: []Row{row}})
 	if got := c.Rows[0].Value; got != want {
 		t.Errorf("the average over 1 movie and 20 episodes is %s, the card says %s", want, got)
 	}
-	if !strings.Contains(c.Rows[0].Sub, "1 movie and 20 episodes") || weak == 0 || !strings.Contains(c.Rows[0].Sub, fmt.Sprintf("%d files under 70", weak)) {
-		t.Errorf("the line under the figure: %q (%d weak files expected)", c.Rows[0].Sub, weak)
+	wantSub := fmt.Sprintf("%d for movies - %d for TV shows", msum, int(math.Round(float64(ssum)/20)))
+	if c.Rows[0].Sub != wantSub {
+		t.Errorf("the line under the figure is %q, want %q", c.Rows[0].Sub, wantSub)
 	}
 	// Only shows, only movies, and nothing.
-	if v := WidgetCard(&Snapshot{Shows: []Row{row}}).Rows[0].Value; v != fmt.Sprint(int(math.Round(float64(sum-score100(movie.Note))/20))) {
+	if v := WidgetCard(&Snapshot{Shows: []Row{row}}).Rows[0].Value; v != fmt.Sprint(int(math.Round(float64(ssum)/20))) {
 		t.Errorf("a library of shows only: %s", v)
 	}
-	if v := WidgetCard(&Snapshot{Rows: []Row{movie}}).Rows[0]; v.Value != fmt.Sprint(score100(movie.Note)) || strings.Contains(v.Sub, "episode") {
+	if v := WidgetCard(&Snapshot{Rows: []Row{movie}}).Rows[0]; v.Value != fmt.Sprint(score100(movie.Note)) || strings.Contains(v.Sub, "TV") {
 		t.Errorf("a library of movies only: %+v", v)
 	}
 	if c := WidgetCard(&Snapshot{}); c.Rows[0].Value != "" || !strings.Contains(c.Rows[0].Text, "No file") {

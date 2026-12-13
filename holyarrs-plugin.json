@@ -4,13 +4,13 @@
   "version": "1.4.0",
   "author": "atocqueville",
   "description": "Scores every movie and TV show file out of 100, on its own page, on Home and on each movie page.",
-  "long_description": "Adds a Fidelity page, which opens from the plugin's card on the Plugins page. It reads your library, scores each movie file out of 100 from its bitrate, codec, resolution, the age of the film and its audio, and lists the lowest scores first so you can pick which movies to upgrade next. A Movies / TV shows switch on the page lists the shows too: one line each with the average score of its episodes, which opens into its seasons and their episodes, each with its own score. In the lists, a click on a movie or an episode opens its page in the library. A card on Home shows the library average of all the files, movies and episodes alike, as a figure like the Home tiles, with how many files are under 70 under it. A card on each movie page shows its score and what holds it back. Each card has a switch in the plugin settings. It only reads your library and changes nothing.",
+  "long_description": "Adds a Fidelity page, which opens from the plugin's card on the Plugins page. It reads your library, scores each movie file out of 100 from its bitrate, codec, resolution, the age of the film and its audio, and lists the lowest scores first so you can pick which movies to upgrade next. A Movies / TV shows switch on the page lists the shows too: one line each with the average score of its episodes, which opens into its seasons and their episodes, each with its own score. In the lists, a click on a movie or an episode opens its page in the library. A card on Home shows the library average of all the files, movies and episodes alike, as a figure like the Home tiles, with the average of the movies and of the TV shows under it. A card on each movie page shows its score and what holds it back. Each card has a switch in the plugin settings. It only reads your library and changes nothing.",
   "how_it_works": [
     "Install the plugin and start it.",
     "Open the Fidelity page from the plugin's card under Plugins, or look at the card on Home.",
     "Open a movie to see its score and what holds it back."
   ],
-  "whats_new": "A click on a movie or an episode opens its page in the library. The Home card now shows the average score of every file, movies and episodes alike, an episode counting as much as a movie, and how many files are under 70.",
+  "whats_new": "A click on a movie or an episode opens its page in the library (HolyArrs 1.4.0 or newer; older ones show a note). The Home card averages every file, a movie and an episode counting the same, and gives the score of movies and of TV shows under it.",
   "category": "Library",
   "developers": [
     "atocqueville"
@@ -20,7 +20,7 @@
   "support_email": "alex.detocqueville@gmail.com",
   "support_url": "https://github.com/atocqueville/holyarrs-fidelity/issues",
   "icon_file": "icon.svg",
-  "min_app_version": "1.4.0",
+  "min_app_version": "1.3.28",
   "access": {
     "hosts": [],
     "folders": [],
@@ -38,7 +38,7 @@
       "label": "Card on Home",
       "type": "toggle",
       "default": true,
-      "help": "The average score of all your files, movies and episodes, and how many are under 70."
+      "help": "The average score of all your files, movies and episodes, and the average of each kind."
     },
     {
       "key": "show_movie_page",

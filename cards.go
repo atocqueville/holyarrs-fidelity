@@ -24,7 +24,6 @@ type CardRow struct {
 
 const (
 	pagePath = "/plugins/" + pageID + "/" + pageID
-	lowScore = 70 // below this a movie counts as worth upgrading
 )
 
 func score100(note float64) int { return int(math.Round(note * 10)) }
@@ -64,66 +63,32 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 }
 
 // WidgetCard is the Home widget: the library average as one figure drawn like a Home tile, which
-// is also the link to the Fidelity page, and under it how many files are worth upgrading. Every file
-// counts once, a movie as much as an episode, so the figure is the average score of all the files and
-// a long show weighs what its episodes weigh.
+// is also the link to the Fidelity page, and under it the average of each kind. Every file counts once,
+// a movie as much as an episode, so the figure is the average score of all the files and a long show
+// weighs what its episodes weigh.
 func WidgetCard(s *Snapshot) Card {
 	movies, episodes := len(s.Rows), 0
-	sum, low := 0, 0
+	movieSum, showSum := 0, 0
 	for _, r := range s.Rows {
-		n := score100(r.Note)
-		sum += n
-		if n < lowScore {
-			low++
-		}
+		movieSum += score100(r.Note)
 	}
 	for _, r := range s.Shows {
 		episodes += r.Episodes
-		sum += r.Points
-		low += r.Weak
+		showSum += r.Points
 	}
 	files := movies + episodes
 	if files == 0 {
 		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No file to score yet"}}}
 	}
-	avg := int(math.Round(float64(sum) / float64(files)))
-	sub := "Nothing to upgrade"
-	switch low {
-	case 0:
-	case 1:
-		sub = fmt.Sprintf("1 file under %d could be upgraded", lowScore)
-	default:
-		sub = fmt.Sprintf("%s files under %d could be upgraded", thousands(low), lowScore)
-	}
-	return Card{Title: "Fidelity", Rows: []CardRow{
-		{Value: fmt.Sprint(avg), Text: "/ 100 · library average", Sub: clean(libraryCount(movies, episodes) + " · " + sub), Link: pagePath},
-	}}
-}
-
-// libraryCount says what the average covers: "1,200 movies and 3,400 episodes".
-func libraryCount(movies, episodes int) string {
+	avg := func(sum, n int) int { return int(math.Round(float64(sum) / float64(n))) }
 	var parts []string
 	if movies > 0 {
-		parts = append(parts, plural(movies, "movie"))
+		parts = append(parts, fmt.Sprintf("%d for movies", avg(movieSum, movies)))
 	}
 	if episodes > 0 {
-		parts = append(parts, plural(episodes, "episode"))
+		parts = append(parts, fmt.Sprintf("%d for TV shows", avg(showSum, episodes)))
 	}
-	return strings.Join(parts, " and ")
-}
-
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return thousands(n) + " " + noun + "s"
-}
-
-// thousands writes 12345 as 12,345.
-func thousands(n int) string {
-	s := fmt.Sprint(n)
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
+	return Card{Title: "Fidelity", Rows: []CardRow{
+		{Value: fmt.Sprint(avg(movieSum+showSum, files)), Text: "/ 100 · library average", Sub: clean(strings.Join(parts, " - ")), Link: pagePath},
+	}}
 }

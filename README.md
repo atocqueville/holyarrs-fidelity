@@ -3,7 +3,7 @@
 A [HolyArrs](https://holyarrs.com) plugin that scores every movie and TV show file in your library out of 100, so you can decide what to upgrade next. It shows up in three places:
 
 - a **Fidelity** page, opened from the plugin's card on the Plugins page, with the lowest scores first. A **Movies / TV shows** switch left of the search bar changes the list; a show is one line, with its number of episodes and the average score of its episodes. Click it to open its seasons, each with its own score, and click a season to open its episodes. Click a movie or an episode to open its page in the library (an episode opens its show, which has no page of its own for it),
-- a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and how many files are under 70 under it. The average is the one of every file, movies and episodes together: a movie counts for one and an episode counts for one, so a long show weighs what its episodes weigh,
+- a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and under it the average of the movies and of the TV shows. The average is the one of every file, movies and episodes together: a movie counts for one and an episode counts for one, so a long show weighs what its episodes weigh,
 - a **card on each movie page**: its score and what holds it back.
 
 ![The Fidelity page in HolyArrs: search and filters, then the movies with the lowest scores first and what holds each score back](docs/screenshot.png)
@@ -46,7 +46,7 @@ The plugin only reads. It calls no outside website.
 
 Two switches, both on by default, in the plugin's settings on the Plugins page: **Card on Home** and **Card on each movie page**. Turn one off to hide that card. Saving restarts the plugin, and a Home card shown earlier can stay until it does.
 
-Needs HolyArrs 1.4.0 or newer: it draws a card row as a figure (1.3.19), lets a plugin page fill the window under the top bar (1.3.28) and lets a plugin page open a library page (1.4.0).
+Needs HolyArrs 1.3.28 or newer: it draws a card row as a figure (1.3.19) and lets a plugin page fill the window under the top bar (1.3.28). Opening a library page from a movie or an episode needs HolyArrs 1.4.0; on an older one, a click shows a note and nothing else changes.
 
 ## Develop
 
