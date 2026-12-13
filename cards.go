@@ -89,6 +89,6 @@ func WidgetCard(s *Snapshot) Card {
 		parts = append(parts, fmt.Sprintf("%d for TV shows", avg(showSum, episodes)))
 	}
 	return Card{Title: "Fidelity", Rows: []CardRow{
-		{Value: fmt.Sprint(avg(movieSum+showSum, files)), Text: "/ 100 · library average", Sub: clean(strings.Join(parts, " - ")), Link: pagePath},
+		{Value: fmt.Sprint(avg(movieSum+showSum, files)), Text: "/ 100 · library average", Sub: clean(strings.Join(parts, " · ")), Link: pagePath},
 	}}
 }

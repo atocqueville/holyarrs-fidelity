@@ -290,7 +290,7 @@ func TestTheHomeAverageCountsEveryFileOnce(t *testing.T) {
 	if got := c.Rows[0].Value; got != want {
 		t.Errorf("the average over 1 movie and 20 episodes is %s, the card says %s", want, got)
 	}
-	wantSub := fmt.Sprintf("%d for movies - %d for TV shows", msum, int(math.Round(float64(ssum)/20)))
+	wantSub := fmt.Sprintf("%d for movies · %d for TV shows", msum, int(math.Round(float64(ssum)/20)))
 	if c.Rows[0].Sub != wantSub {
 		t.Errorf("the line under the figure is %q, want %q", c.Rows[0].Sub, wantSub)
 	}
