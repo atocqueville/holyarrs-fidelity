@@ -20,7 +20,7 @@
   "support_email": "alex.detocqueville@gmail.com",
   "support_url": "https://github.com/atocqueville/holyarrs-fidelity/issues",
   "icon_file": "icon.svg",
-  "min_app_version": "1.3.28",
+  "min_app_version": "1.4.0",
   "access": {
     "hosts": [],
     "folders": [],

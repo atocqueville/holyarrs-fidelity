@@ -345,8 +345,8 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.MinApp != "1.3.28" {
-		t.Errorf("min_app_version should be 1.3.28 (plugin pages fill the window), got %q", m.MinApp)
+	if m.MinApp != "1.4.0" {
+		t.Errorf("min_app_version should be 1.4.0 (a plugin page can open a library page), got %q", m.MinApp)
 	}
 	if n := len([]rune(m.WhatsNew)); n > 300 { // the catalog check refuses a longer one
 		t.Errorf("whats_new is %d characters, the most is 300", n)

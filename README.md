@@ -46,7 +46,7 @@ The plugin only reads. It calls no outside website.
 
 Two switches, both on by default, in the plugin's settings on the Plugins page: **Card on Home** and **Card on each movie page**. Turn one off to hide that card. Saving restarts the plugin, and a Home card shown earlier can stay until it does.
 
-Needs HolyArrs 1.3.28 or newer: it draws a card row as a figure (1.3.19) and lets a plugin page fill the window under the top bar (1.3.28).
+Needs HolyArrs 1.4.0 or newer: it draws a card row as a figure (1.3.19), lets a plugin page fill the window under the top bar (1.3.28) and lets a plugin page open a library page (1.4.0).
 
 ## Develop
 
