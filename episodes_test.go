@@ -105,6 +105,8 @@ func TestScoreJSMatchesGo(t *testing.T) {
 		e := episodeFile(1+i/300, 1+i%300, int64(i/2+1), size, h, pick("h264", "hevc", "av1", "vp9", "mpeg2", ""), pick("aac", "ac3", "eac3", "ec3", "dts", "dts-hd ma", "truehd", "flac", "opus", "vorbis", "mp3", ""), pick("2.0", "5.1", "7.1", "1.0", "", "6"), secs)
 		if rng.Intn(10) == 0 {
 			e.Slots[0].File.MediaInfo = nil
+		} else if fps := []any{nil, 23.976, 24.0, 25.0, 29.97, 50.0, 59.94, 60.0, 120.0, "30", "", -5.0}[rng.Intn(12)]; fps != nil {
+			e.Slots[0].File.MediaInfo.FPS = fps // the images a second, which move the reference bitrate
 		}
 		if rng.Intn(4) == 0 {
 			m := 20 + rng.Intn(60)
@@ -210,7 +212,8 @@ func TestScoreJSMatchesGoForMovies(t *testing.T) {
 	for i := 0; i < 2000; i++ {
 		files = append(files, File{Size: int64(50_000_000 + rng.Intn(60_000_000_000)), Runtime: float64(rng.Intn(14000)), Year: []int{0, 1930, 1950, 1965, 1980, 1985, 2000, 2024}[rng.Intn(8)],
 			Res: []int{480, 720, 1080, 2160}[rng.Intn(4)], Video: pick("h264", "hevc", "av1", "vp9", "mpeg2"),
-			Audio: pick("aac", "ac3", "eac3", "dts", "dtshd", "truehd", "flac", "opus", "vorbis", "mp3"), Chans: pick("1.0", "1", "2.0", "2", "5.1", "7.1", "6")})
+			Audio: pick("aac", "ac3", "eac3", "dts", "dtshd", "truehd", "flac", "opus", "vorbis", "mp3"), Chans: pick("1.0", "1", "2.0", "2", "5.1", "7.1", "6"),
+			FPS: []float64{0, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120}[rng.Intn(11)]})
 	}
 	type js struct {
 		Size    int64   `json:"size"`
@@ -220,10 +223,11 @@ func TestScoreJSMatchesGoForMovies(t *testing.T) {
 		Video   string  `json:"video"`
 		Audio   string  `json:"audio"`
 		Chans   string  `json:"chans"`
+		FPS     float64 `json:"fps"`
 	}
 	var in []js
 	for _, f := range files {
-		in = append(in, js{f.Size, f.Runtime, f.Year, f.Res, f.Video, f.Audio, f.Chans})
+		in = append(in, js{f.Size, f.Runtime, f.Year, f.Res, f.Video, f.Audio, f.Chans, f.FPS})
 	}
 	dir := t.TempDir()
 	body, _ := json.Marshal(in)
@@ -303,5 +307,79 @@ func TestTheHomeAverageCountsEveryFileOnce(t *testing.T) {
 	}
 	if c := WidgetCard(&Snapshot{}); c.Rows[0].Value != "" || !strings.Contains(c.Rows[0].Text, "No file") {
 		t.Errorf("an empty library: %+v", c)
+	}
+}
+
+// A file with more images a second needs more bits for the same picture, so the reference bitrate rises in proportion
+// (at most 2.5 times, which is 60 images a second) and the same file scores lower. Go and score.js must agree on it:
+// the page scores the movies and the episodes of a season itself, and the Home card uses the Go score.
+func TestImagesPerSecondMoveTheReferenceBitrate(t *testing.T) {
+	base := File{Size: 5_000_000_000, Runtime: 6000, Year: 2020, Res: 1080, Video: "hevc", Audio: "eac3", Chans: "5.1"}
+	at := func(fps float64) File { b := base; b.FPS = fps; return b }
+	want := map[float64]float64{} // note by images a second, filled below
+	for _, fps := range []float64{0, 23.976, 24, 25, 30, 48, 60, 120} {
+		want[fps] = at(fps).Note()
+	}
+	if want[0] != want[24] || want[23.976] != want[24] {
+		t.Errorf("a file that does not say, or at 23.976, must score as at 24: %v %v %v", want[0], want[23.976], want[24])
+	}
+	if !(want[24] > want[30] && want[30] > want[48] && want[48] > want[60]) {
+		t.Errorf("more images a second must lower the note at the same bitrate: 24:%v 30:%v 48:%v 60:%v", want[24], want[30], want[48], want[60])
+	}
+	if want[120] != want[60] {
+		t.Errorf("the factor stops at 2.5 (60 images a second): 60:%v 120:%v", want[60], want[120])
+	}
+	if f := fpsFactor(60); f != 2.5 {
+		t.Errorf("fpsFactor(60) = %v, want 2.5", f)
+	}
+	if a, b := at(24).refFor(), at(48).refFor(); b != 2*a {
+		t.Errorf("at 48 images a second the reference is twice the one at 24: %v and %v", b, a)
+	}
+	// score.js gives the same notes, texts included.
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return
+	}
+	dir := t.TempDir()
+	var in []map[string]any
+	for _, fps := range []float64{0, 23.976, 24, 30, 48, 60, 120} {
+		f := at(fps)
+		in = append(in, map[string]any{"size": f.Size, "runtime": f.Runtime, "year": f.Year, "res": f.Res, "video": f.Video, "audio": f.Audio, "chans": f.Chans, "fps": fps})
+	}
+	body, _ := json.Marshal(in)
+	for name, content := range map[string]string{"score.js": scoreJS, "in.json": string(body),
+		"run.js": `const F=require('./score.js');const a=JSON.parse(require('fs').readFileSync('./in.json','utf8'));process.stdout.write(JSON.stringify(a.map(x=>F.scoreFile(x))));`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(node, "run.js")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []struct {
+		Note  float64
+		Limit struct{ Detail string }
+	}
+	if err := json.Unmarshal(out, &got); err != nil || len(got) != len(in) {
+		t.Fatalf("answer: %v", err)
+	}
+	for i, m := range in {
+		f := at(m["fps"].(float64))
+		if got[i].Note != f.Note() || got[i].Limit.Detail != f.Limit().Detail {
+			t.Errorf("%v images a second: score.js says %v (%q), Go says %v (%q)", m["fps"], got[i].Note, got[i].Limit.Detail, f.Note(), f.Limit().Detail)
+		}
+	}
+	// And the API's frame_rate reaches the score: as a number, as text, or missing.
+	for _, tc := range []struct {
+		fps  any
+		want float64
+	}{{60.0, 60}, {"59.94", 59.94}, {nil, 0}, {"abc", 0}, {-5.0, 0}} {
+		f := fileFromCopy(&apiFile{Size: 1, MediaInfo: &apiMedia{Width: 1920, Height: 1080, FPS: tc.fps}}, apiTitle{Year: 2020}, 6000)
+		if f.FPS != tc.want {
+			t.Errorf("frame_rate %v read as %v, want %v", tc.fps, f.FPS, tc.want)
+		}
 	}
 }

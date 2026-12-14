@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ type Row struct {
 	Size      int64   `json:"size,omitempty"`     // a movie's or an episode's file size in bytes, with Secs what the page scores it from
 	Secs      float64 `json:"secs,omitempty"`     // and its running time in seconds
 	Points    int     `json:"points,omitempty"`   // for a show or a season, the sum of its episodes' scores out of 100 (each one rounded)
+	FPS       float64 `json:"fps,omitempty"`      // a movie's images a second, with Size and Secs what the page scores it from
 	Season    int     `json:"season"`             // for a season or an episode, its number (0 for the specials)
 	Runtime   int     `json:"runtime,omitempty"`  // for a show, the minutes an episode runs when the episode itself does not say
 }
@@ -59,6 +61,20 @@ type apiMedia struct {
 	VCodec  string  `json:"video_codec"`
 	AChans  any     `json:"audio_channels"`
 	Seconds float64 `json:"runtime_seconds"`
+	FPS     any     `json:"frame_rate"` // images a second; a number, or missing
+	Depth   any     `json:"bit_depth"`  // 8 or 10 for now, read but not scored yet
+}
+
+// asFloat reads a number the API may send as a number or as text, 0 when it is neither.
+func asFloat(v any) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case string:
+		f, _ := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		return f
+	}
+	return 0
 }
 
 type apiFile struct {
@@ -171,7 +187,7 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		label := fmt.Sprintf("%s (%d)", t.Name, t.Year)
 		if d, ok := active[t.ID]; ok {
 			res, v, a, ch := ParseRelease(d.Name)
-			r := newRow(label, File{d.Size, rt, t.Year, res, v, a, ch}, d.Name, true)
+			r := newRow(label, File{Size: d.Size, Runtime: rt, Year: t.Year, Res: res, Video: v, Audio: a, Chans: ch}, d.Name, true)
 			r.ID = t.ID
 			snap.Rows = append(snap.Rows, r)
 			continue
@@ -395,7 +411,7 @@ func fileFromCopy(f *apiFile, t apiTitle, rt float64) File {
 	if ch == "" {
 		ch = "5.1"
 	}
-	return File{Size: f.Size, Runtime: rt, Year: t.Year, Res: res, Video: vc, Audio: ac, Chans: ch}
+	return File{Size: f.Size, Runtime: rt, Year: t.Year, Res: res, Video: vc, Audio: ac, Chans: ch, FPS: math.Max(asFloat(m.FPS), 0)}
 }
 
 func newRow(label string, f File, release string, est bool) Row {
@@ -403,7 +419,7 @@ func newRow(label string, f File, release string, est bool) Row {
 	return Row{
 		Film: label, Year: year, Note: f.Note(), Res: f.Res, Video: f.Video, Audio: f.Audio, Chans: f.Chans,
 		Mbps: round1(f.TotalMbps()), GB: round1(float64(f.Size) / 1e9), Release: release, Estimated: est,
-		Limit: f.Limit(), Size: f.Size, Secs: f.Runtime,
+		Limit: f.Limit(), Size: f.Size, Secs: f.Runtime, FPS: f.FPS,
 	}
 }
 
@@ -416,6 +432,7 @@ type Cache struct {
 	c     *Client
 	snap  *Snapshot
 	ttl   time.Duration
+	took  time.Duration // how long the last scan took
 }
 
 func NewCache(c *Client, ttl time.Duration) *Cache { return &Cache{c: c, ttl: ttl} }
@@ -429,15 +446,41 @@ func (k *Cache) Peek() *Snapshot {
 }
 
 // Get returns a snapshot younger than the cache time, or builds a new one.
-func (k *Cache) Get(ctx context.Context) (*Snapshot, error) { return k.refresh(ctx, false) }
+func (k *Cache) Get(ctx context.Context) (*Snapshot, error) { return k.refresh(ctx, false, k.ttl) }
 
-// refresh scans the library unless a fresh snapshot exists (and force is off).
-func (k *Cache) refresh(ctx context.Context, force bool) (*Snapshot, error) {
+// minPageAge is the youngest a snapshot must be for a page view to take it as it is.
+const minPageAge = 30 * time.Second
+
+// Page is for a person who opens or reloads the page: the Refresh button reloads it, and the page can only
+// tell the plugin by asking for itself again. A snapshot younger than 30 seconds is shown as it is; an older one
+// is scanned again. A big library, whose scan takes long, keeps a longer age (ten times the last scan, never
+// more than the cache time) so that opening the page does not wait for a scan each time.
+func (k *Cache) Page(ctx context.Context) (*Snapshot, error) {
+	return k.refresh(ctx, false, k.pageAge())
+}
+
+func (k *Cache) pageAge() time.Duration {
+	k.mu.RLock()
+	took := k.took
+	k.mu.RUnlock()
+	age := 10 * took
+	if age < minPageAge {
+		age = minPageAge
+	}
+	if age > k.ttl {
+		age = k.ttl
+	}
+	return age
+}
+
+// refresh scans the library unless a snapshot younger than maxAge exists (and force is off).
+func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (*Snapshot, error) {
 	k.fetch.Lock()
 	defer k.fetch.Unlock()
-	if s := k.Peek(); s != nil && !force && time.Since(s.At) < k.ttl {
+	if s := k.Peek(); s != nil && !force && time.Since(s.At) < maxAge {
 		return s, nil
 	}
+	start := time.Now()
 	s, err := Fetch(ctx, k.c)
 	if err != nil {
 		if old := k.Peek(); old != nil {
@@ -447,6 +490,7 @@ func (k *Cache) refresh(ctx context.Context, force bool) (*Snapshot, error) {
 	}
 	k.mu.Lock()
 	k.snap = s
+	k.took = time.Since(start)
 	k.mu.Unlock()
 	return s, nil
 }

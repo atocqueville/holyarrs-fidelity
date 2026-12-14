@@ -42,8 +42,8 @@ color-scheme:dark}}
 *{box-sizing:border-box}
 :root{--px:clamp(16px,3vw,32px);--title-w:26ch}
 body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter-spacing:-.006em;margin:0;padding:0 var(--px) 48px}
-.upd{flex:none;margin-left:auto;color:var(--text-muted);font-size:13px;white-space:nowrap}
-@media(max-width:1250px){.upd{display:none}}
+/* When the scores were calculated: above the table, so it scrolls with it. */
+.upd{margin:0 0 10px;color:var(--text-muted);font-size:13px}
 /* The search and filters stay under the top bar while the table scrolls, like the Films page. */
 .bar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:nowrap;align-items:center;gap:10px;margin:0 calc(-1*var(--px)) 4px;padding:16px var(--px);background:var(--bg);border-bottom:1px solid transparent;transition:border-color .15s}
 .bar.stuck{border-bottom-color:var(--line)}
@@ -119,10 +119,13 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 .x:hover{background:var(--surface-2);color:var(--text)}.x:focus-visible{outline:2px solid var(--accent)}
 .info{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border-radius:var(--r-panel);background:var(--surface-1);border:1px solid var(--line-strong);color:var(--text-muted)}
 .info:hover{color:var(--text)}.info:focus-visible{outline:2px solid var(--accent)}
-.info svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.info svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.info[disabled]{cursor:progress}
+.info.spin svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.info.spin svg{animation:none}}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
-.foot{margin:14px 0 0;color:var(--text-muted);font-size:12px}
 .blk{background:var(--surface-2);border-radius:var(--r-btn);padding:12px 14px;min-width:0}
 .blk h3{font:600 13px/1.3 var(--font);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
 .blk h3 i{font-style:normal;color:var(--text-muted);font-weight:500}
@@ -147,8 +150,9 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <label class="pill"><select data-f="a" aria-label="Audio codec"><option value="">All audio codecs</option>{{range .Audio}}<option value="{{.Value}}">{{.Label}} ({{.N}})</option>{{end}}</select></label>
 </span>{{end}}
 <button type="button" class="info" id="open" aria-label="How the score is calculated" title="How the score is calculated"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
-<span class="upd">Updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></span>
+<button type="button" class="info" id="again" aria-label="Refresh the scores" title="Refresh the scores"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></button>
 </div>
+<p class="upd">Scores updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></p>
 {{range .Kinds}}<div class="card" data-kind="{{.Kind}}"{{if .Hidden}} hidden{{end}}><table><thead><tr>
 <th data-k="s" data-col="film"><button type="button">{{.Title}} <span class="arrow">↑</span></button></th>
 <th data-k="n" data-col="note" class="n" aria-sort="ascending"><button type="button">Score <span class="arrow">↑</span></button></th>
@@ -172,12 +176,11 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <table class="kv"><tr><td>AV1</td><td>×1.8</td></tr><tr><td>HEVC</td><td>×1.5</td></tr><tr><td>VP9</td><td>×1.3</td></tr><tr><td>H.264</td><td>×1.0</td></tr></table></div>
 <div class="blk"><h3>Reference bitrate</h3>
 <table class="kv"><tr><td>4K</td><td>5.5 Mbit/s</td></tr><tr><td>1080p</td><td>3.5 Mbit/s</td></tr><tr><td>720p</td><td>2 Mbit/s</td></tr><tr><td>480p</td><td>1 Mbit/s</td></tr></table>
-<p>Lowered for older films, which need less: ×0.8 up to 1985, ×0.6 up to 1965. The curve levels off near the top, with a cap per resolution: 4K 100, 1080p 95, 720p 70, 480p 50.</p></div>
+<p>Raised in proportion for more than 24 images a second, up to ×2.5 at 60. Lowered for older films, which need less: ×0.8 up to 1985, ×0.6 up to 1965. The curve levels off near the top, with a cap per resolution: 4K 100, 1080p 95, 720p 70, 480p 50.</p></div>
 <div class="blk"><h3>Audio <i>15%</i></h3>
 <table class="kv"><tr><td>Lossless (TRUEHD, DTS-HD, FLAC)</td><td>100</td></tr><tr><td>EAC3</td><td>85</td></tr><tr><td>DTS, OPUS</td><td>80</td></tr><tr><td>AC3</td><td>75</td></tr><tr><td>AAC</td><td>70</td></tr><tr><td>Other</td><td>65</td></tr></table>
 <p>7.1 adds 5. Lossy stereo scores 60 (75 up to 1980), mono 40 (70 up to 1950).</p></div>
 </div>
-<p class="foot">Scores updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></p>
 </dialog>
 <script type="application/json" id="data">{{.Data}}</script>
 <script>{{.ScoreJS}}</script>
@@ -255,7 +258,7 @@ item.el=g;return g;}
 function redraw(item){var old=item.el;if(!old||!old.isConnected)return;var had=old.contains(document.activeElement),ne=groupEl(item);old.replaceWith(ne);
 if(had){var b=ne.querySelector('.tg');if(b)b.focus();}}
 
-function movieItem(m){var r=Fidelity.scoreFile({size:m[2],runtime:m[3],year:m[1],res:m[4],video:m[5],audio:m[6],chans:m[7]});
+function movieItem(m){var r=Fidelity.scoreFile({size:m[2],runtime:m[3],year:m[1],res:m[4],video:m[5],audio:m[6],chans:m[7],fps:m[9]||0});
 r.film=m[0];r.year=m[1];r.ep=0;r.to=m[8]||0;
 return {k:'movie',r:r,hay:[m[0],m[1],resLabel(r.res),codec(r.video),codec(r.audio)].join(' ').toLowerCase()};}
 function showItem(o){var mk=function(x,year){return {film:x.n,year:year,note:x.nt,ep:x.ep,res:x.r,video:x.v,audio:x.a,chans:x.c,mbps:x.m,gb:x.g,limit:{short:x.w[0],head:x.w[1],detail:x.w[2]}};};
@@ -309,6 +312,13 @@ Array.prototype.forEach.call(document.querySelectorAll('time.ts'),function(e){va
 if(!isNaN(d))e.textContent=d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});});
 var dlg=document.getElementById('how');
 document.getElementById('open').onclick=function(){dlg.showModal();};
+// Refresh: the page can only ask the plugin by loading itself again, and the plugin scans again when its last
+// scan is old. The address the page was loaded from lasts about ten minutes: past that, a reload cannot work.
+var loadedAt=Date.now(),again=document.getElementById('again');
+again.onclick=function(){
+if(Date.now()-loadedAt>9*60*1000){toast('This page has been open too long to reload itself. Leave it and open it again to refresh the scores.');return;}
+again.disabled=true;again.classList.add('spin');again.title='Refreshing…';
+location.reload();};
 document.getElementById('close').onclick=function(){dlg.close();};
 dlg.addEventListener('click',function(e){if(e.target===dlg)dlg.close();});
 var bar=document.querySelector('.bar');
@@ -398,13 +408,13 @@ func displayName(r Row) string {
 }
 
 // pageData is what the page carries to build its tables. A movie is one small record, [name, year,
-// size, running time, resolution, video, audio, channels, title id], and the page scores it with score.js: that
+// size, running time, resolution, video, audio, channels, title id, images a second], and the page scores it with score.js: that
 // is what keeps a library of tens of thousands of movies inside the 20 MB HolyArrs reads of a plugin's
 // answer. It is JSON that is safe inside a script element (< > & are escaped).
 func pageData(s *Snapshot) (template.JS, error) {
 	movies := make([][]any, 0, len(s.Rows))
 	for _, r := range sortedByNote(s.Rows) {
-		movies = append(movies, []any{displayName(r), r.Year, r.Size, r.Secs, r.Res, r.Video, r.Audio, r.Chans, r.ID})
+		movies = append(movies, []any{displayName(r), r.Year, r.Size, r.Secs, r.Res, r.Video, r.Audio, r.Chans, r.ID, r.FPS})
 	}
 	shows := make([]pageShow, 0, len(s.Shows))
 	for _, r := range sortedByNote(s.Shows) {

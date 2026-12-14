@@ -13,13 +13,13 @@ A [HolyArrs](https://holyarrs.com) plugin that scores every movie and TV show fi
 The score looks at the file itself, not the release label:
 
 - the video bitrate (total bitrate minus the audio), weighted by the codec (HEVC and AV1 count for more than H.264),
-- the resolution (1080p and 4K have different reference bitrates),
+- the resolution (1080p and 4K have different reference bitrates), and the images a second: the reference rises in proportion above 24 (at most ×2.5, at 60), since a file at 60 needs more bits for the same picture,
 - the age of the film (older films need less bitrate to look good),
 - the audio codec and channels.
 
 It is 85% video and 15% audio. A file still downloading is scored from its release name. A TV show's score is the average of its episode files, and a season's score is the average of its own episodes; its resolution and codecs are the ones most of its episodes have, and what holds it back is what holds back the most episodes. A file that holds two episodes (S01E01E02) counts once: each episode gets half of its size, so its bitrate and score are those of a normal episode.
 
-The page does not carry finished rows, so it stays small with a big library (30,000 movies make a page of about 3 MB; HolyArrs reads at most 20 MB of a plugin's answer). It carries each movie as a small record and each show with its seasons, and builds the table as you scroll, 100 rows at a time. Sorting, the filters and the search work on the whole library, not only on the rows already drawn. The episodes of a season are read from HolyArrs, through the page bridge, the first time the season opens. The score of a movie or an episode is then calculated in the page (`score.js`), the same way as in `score.go`; a test keeps the two the same (it needs Node, and is skipped without).
+The page does not carry finished rows, so it stays small with a big library (30,000 movies make a page of about 3 MB; HolyArrs reads at most 20 MB of a plugin's answer). It carries each movie as a small record and each show with its seasons, and builds the table as you scroll, 100 rows at a time. The round arrow next to the info button reloads the page and calculates the scores again when the last scan is older than 30 seconds (a big library keeps its scan longer), instead of waiting for the ten minutes the Home card takes between two scans; HolyArrs lets a page reload for about ten minutes after it opened, after which you open it again. Sorting, the filters and the search work on the whole library, not only on the rows already drawn. The episodes of a season are read from HolyArrs, through the page bridge, the first time the season opens. The score of a movie or an episode is then calculated in the page (`score.js`), the same way as in `score.go`; a test keeps the two the same (it needs Node, and is skipped without).
 
 ## What holds a score back
 

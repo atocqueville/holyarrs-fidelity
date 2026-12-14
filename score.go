@@ -15,10 +15,11 @@ type File struct {
 	Size    int64   // bytes
 	Runtime float64 // seconds
 	Year    int
-	Res     int    // 480, 720, 1080 or 2160
-	Video   string // hevc, h264, av1, vp9
-	Audio   string // truehd, dtshd, eac3, dts, ac3, aac, opus, flac, vorbis
-	Chans   string // "5.1", "7.1", "2.0", "1.0"
+	Res     int     // 480, 720, 1080 or 2160
+	Video   string  // hevc, h264, av1, vp9
+	Audio   string  // truehd, dtshd, eac3, dts, ac3, aac, opus, flac, vorbis
+	Chans   string  // "5.1", "7.1", "2.0", "1.0"
+	FPS     float64 // frames per second, 0 when the file does not say
 }
 
 var (
@@ -92,7 +93,14 @@ func (f File) refFor() float64 {
 	} else if y <= 1985 {
 		ref *= 0.8
 	}
-	return ref
+	return ref * fpsFactor(f.FPS)
+}
+
+// fpsFactor says how many more bits a file needs for the same picture because it has more images a second than
+// the 24 the reference bitrates are for: in proportion, at most 2.5 times (60 images a second). A file at 24
+// (23.976), at 25, or one that does not say, counts as 24: nothing below 24 lowers the reference.
+func fpsFactor(fps float64) float64 {
+	return math.Max(1, math.Min(2.5, fps/24))
 }
 
 func (f File) codecEff() float64 {

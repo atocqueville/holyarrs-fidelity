@@ -36,7 +36,7 @@ func TestNoteMatchesPython(t *testing.T) {
 		{4000000000, 7000, 2010, 1080, "av1", "opus", "5.1", 8.8},
 	}
 	for _, c := range cases {
-		got := File{c.size, c.rt, c.year, c.res, c.video, c.audio, c.ch}.Note()
+		got := File{Size: c.size, Runtime: c.rt, Year: c.year, Res: c.res, Video: c.video, Audio: c.audio, Chans: c.ch}.Note()
 		if got != c.want {
 			t.Errorf("%+v: got %.1f, want %.1f", c, got, c.want)
 		}
@@ -149,7 +149,7 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 		t.Fatalf("bad answer %s (%v)", answered, err)
 	}
 	body := string(out.Data.Body)
-	if !strings.Contains(body, `["Old Film",1962,6000000000,6000,1080,"h264","ac3","2.0",1]`) || strings.Contains(body, "Odd Thing") {
+	if !strings.Contains(body, `["Old Film",1962,6000000000,6000,1080,"h264","ac3","2.0",1,0]`) || strings.Contains(body, "Odd Thing") {
 		t.Errorf("page body wrong: movie missing or another kind included")
 	}
 	if !strings.Contains(body, `"n":"Some Show","y":2020,"id":3`) {
@@ -159,22 +159,22 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 
 func TestLimitPicksTheBiggestLever(t *testing.T) {
 	// A starved 1080p H.264 file with AC3: the bitrate is the problem, and the card says so.
-	low := File{1_700_000_000, 7200, 2023, 1080, "h264", "ac3", "5.1"}
+	low := File{Size: 1_700_000_000, Runtime: 7200, Year: 2023, Res: 1080, Video: "h264", Audio: "ac3", Chans: "5.1"}
 	if l := low.Limit(); l.Short != "low bitrate" || !strings.Contains(l.Detail, "Mb/s") {
 		t.Errorf("starved file: %+v", l)
 	}
 	// Plenty of bitrate but a lossy mono-ish track: audio is the weak spot.
-	aud := File{26_300_000_000, 6780, 2017, 1080, "h264", "aac", "2.0"}
+	aud := File{Size: 26_300_000_000, Runtime: 6780, Year: 2017, Res: 1080, Video: "h264", Audio: "aac", Chans: "2.0"}
 	if l := aud.Limit(); l.Short != "audio" {
 		t.Errorf("audio file: %+v", l)
 	}
 	// A 1080p remux with lossless sound is stopped only by the resolution.
-	cap := File{30_000_000_000, 7200, 2020, 1080, "h264", "truehd", "7.1"}
+	cap := File{Size: 30_000_000_000, Runtime: 7200, Year: 2020, Res: 1080, Video: "h264", Audio: "truehd", Chans: "7.1"}
 	if l := cap.Limit(); l.Short != "resolution cap" {
 		t.Errorf("1080p remux: %+v", l)
 	}
 	// A 4K remux has nothing to gain.
-	top := File{60_000_000_000, 10000, 2023, 2160, "hevc", "truehd", "7.1"}
+	top := File{Size: 60_000_000_000, Runtime: 10000, Year: 2023, Res: 2160, Video: "hevc", Audio: "truehd", Chans: "7.1"}
 	if l := top.Limit(); l.Short != "no weak spot" {
 		t.Errorf("4K remux: %+v", l)
 	}
@@ -413,7 +413,7 @@ func TestPageHasTheSelectorAndBothKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(b)
-	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `"n":"Season 2"`, `"s":2`, `placeholder="Search"`, "Fidelity.episodeRows", `id="data"`, "open:'/library/'+id", "data-to"} {
+	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `"n":"Season 2"`, `"s":2`, `placeholder="Search"`, "Fidelity.episodeRows", `id="data"`, "open:'/library/'+id", "data-to", `id="again"`, "Scores updated"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("page is missing %q", want)
 		}
@@ -434,4 +434,56 @@ func fmtRows(c Card) string {
 		sb.WriteString(r.Value + r.Text + r.Sub)
 	}
 	return sb.String()
+}
+
+// The Refresh button reloads the page, and the plugin can only tell that a person asked again by the request itself.
+// So a page view scans again when the last scan is older than 30 seconds, where the Home card's cache time is
+// ten minutes; a view just after a scan shows it as it is.
+func TestOpeningThePageAgainScansAgainAfterThirtySeconds(t *testing.T) {
+	var scans int
+	var mu sync.Mutex
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		scans++
+		mu.Unlock()
+		io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100}]}`)
+	})
+	mux.HandleFunc("/api/v1/titles/1/copies", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"files":[{"State":"present","Role":"main","Size":6000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"ac3","video_codec":"h264","audio_channels":"2.0","runtime_seconds":6000}}]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient(srv.URL, "tok", "")
+	cache := NewCache(c, 10*time.Minute)
+	ctx := context.Background()
+	count := func() int { mu.Lock(); defer mu.Unlock(); return scans }
+
+	if _, err := cache.Page(ctx); err != nil || count() != 1 {
+		t.Fatalf("the first view scans once: %v, %d scans", err, count())
+	}
+	if _, err := cache.Page(ctx); err != nil || count() != 1 {
+		t.Errorf("a view right after a scan shows it as it is: %d scans", count())
+	}
+	age := func(d time.Duration) { cache.mu.Lock(); cache.snap.At = time.Now().Add(-d); cache.mu.Unlock() }
+	age(31 * time.Second)
+	if _, err := cache.Get(ctx); err != nil || count() != 1 {
+		t.Errorf("the Home card keeps its ten minutes: %d scans", count())
+	}
+	if _, err := cache.Page(ctx); err != nil || count() != 2 {
+		t.Errorf("a view 31 seconds after a scan scans again: %d scans", count())
+	}
+	// A library whose scan takes long keeps its snapshot longer, so that opening the page does not wait each time.
+	cache.mu.Lock()
+	cache.took = 2 * time.Minute
+	cache.mu.Unlock()
+	age(5 * time.Minute)
+	if _, err := cache.Page(ctx); err != nil || count() != 2 {
+		t.Errorf("a slow scan (2 min) 5 minutes ago is still good: %d scans", count())
+	}
+	age(11 * time.Minute)
+	if _, err := cache.Page(ctx); err != nil || count() != 3 {
+		t.Errorf("past the cache time it always scans again: %d scans", count())
+	}
 }

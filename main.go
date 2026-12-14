@@ -119,7 +119,7 @@ func serveSections(ctx context.Context, c *Client, cache *Cache, opts Options) {
 func keepWidget(ctx context.Context, c *Client, cache *Cache, opts Options) {
 	for ctx.Err() == nil {
 		wait := cacheTime
-		snap, err := cache.refresh(ctx, true)
+		snap, err := cache.refresh(ctx, true, cacheTime)
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("could not read the library: %v", err)
@@ -198,7 +198,7 @@ func reply(ctx context.Context, cache *Cache, j job) map[string]any {
 	out := map[string]any{"job": json.RawMessage(j.ID)}
 	if j.Op != "file" || want.Path != pageFile {
 		out["data"] = feedAnswer{Status: 404}
-	} else if snap, err := cache.Get(ctx); err != nil {
+	} else if snap, err := cache.Page(ctx); err != nil {
 		log.Printf("could not read the library: %v", err)
 		out["error"] = "could not read the library"
 	} else if page, err := RenderPage(snap); err != nil {

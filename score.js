@@ -12,7 +12,7 @@ var Fidelity = (function () {
   var AUDIO_BASE = { eac3: 8.5, dts: 8, ac3: 7.5, aac: 7, opus: 8, vorbis: 6.5 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
-  // A file as the score sees it: {size (bytes), runtime (seconds), year, res, video, audio, chans}.
+  // A file as the score sees it: {size (bytes), runtime (seconds), year, res, video, audio, chans, fps}.
   function totalMbps(f) { return f.size * 8 / Math.max(f.runtime, 1) / 1e6; }
   function audioNote(f) {
     var lossless = f.audio === 'truehd' || f.audio === 'dtshd' || f.audio === 'flac';
@@ -28,8 +28,10 @@ var Fidelity = (function () {
   function refFor(f) {
     var y = f.year || 2000, res = has(REF_MBPS, f.res) ? f.res : 480, ref = REF_MBPS[res];
     if (y <= 1965) ref *= 0.6; else if (y <= 1985) ref *= 0.8;
-    return ref;
+    return ref * fpsFactor(f.fps);
   }
+  // How many more bits a file needs because it has more images a second than the 24 the references are for.
+  function fpsFactor(fps) { return Math.max(1, Math.min(2.5, (fps || 0) / 24)); }
   function codecEff(f) { return has(CODEC_EFF, f.video) ? CODEC_EFF[f.video] : 0.7; }
   function videoNote(f, vm) {
     var res = has(REF_MBPS, f.res) ? f.res : 480;
@@ -79,12 +81,13 @@ var Fidelity = (function () {
     if (ac.indexOf('dtshd') > -1 || ac.indexOf('dts_hd') > -1) ac = 'dtshd';
     var vc = String(m.video_codec || '').toLowerCase() || 'h264';
     var ch = typeof m.audio_channels === 'string' && m.audio_channels !== '' ? m.audio_channels : '5.1';
-    return { size: f.Size, runtime: secs || runtime, year: year, res: res, video: vc, audio: ac, chans: ch, hasSeconds: secs > 0 };
+    var fps = Number(m.frame_rate) > 0 ? Number(m.frame_rate) : 0;
+    return { size: f.Size, runtime: secs || runtime, year: year, res: res, video: vc, audio: ac, chans: ch, fps: fps, hasSeconds: secs > 0 };
   }
 
   function round1(x) { return Math.floor(x * 10 + 0.5) / 10; }
 
-  // scoreFile scores one file, {size, runtime, year, res, video, audio, chans}: what the page shows of a movie.
+  // scoreFile scores one file, {size, runtime, year, res, video, audio, chans, fps}: what the page shows of a movie.
   function scoreFile(f) {
     return { note: note(f), res: f.res, video: f.video, audio: f.audio, chans: f.chans,
       mbps: round1(totalMbps(f)), gb: round1(f.size / 1e9), limit: limit(f) };
