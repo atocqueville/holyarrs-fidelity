@@ -486,6 +486,35 @@ func (k *Cache) Page(ctx context.Context) (*Snapshot, error) {
 	return k.refresh(ctx, false, k.pageAge())
 }
 
+// PageWithin is Page for a request HolyArrs gives up on: it waits 10 seconds for the plugin's answer and then
+// drops the request, so a late answer is refused with a 404. When the scan is not done after d, the last snapshot
+// is shown as it is and the scan carries on, so the next view has the new scores. With no snapshot yet there is
+// nothing to show, so it keeps waiting.
+func (k *Cache) PageWithin(ctx context.Context, d time.Duration) (*Snapshot, error) {
+	type result struct {
+		s   *Snapshot
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		s, err := k.Page(ctx)
+		done <- result{s, err}
+	}()
+	select {
+	case r := <-done:
+		return r.s, r.err
+	case <-time.After(d):
+		if s := k.Peek(); s != nil {
+			log.Printf("the scan is not done after %s: showing the scores from %s", d, s.At.Format(time.RFC3339))
+			return s, nil
+		}
+		r := <-done
+		return r.s, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func (k *Cache) pageAge() time.Duration {
 	k.mu.RLock()
 	took := k.took

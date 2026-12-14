@@ -487,3 +487,47 @@ func TestOpeningThePageAgainScansAgainAfterThirtySeconds(t *testing.T) {
 		t.Errorf("past the cache time it always scans again: %d scans", count())
 	}
 }
+
+// HolyArrs waits 10 seconds for a page file and then drops the request (the plugin's late answer gets a 404).
+// So a page view whose scan is slow shows the last scores at once and lets the scan finish on its own.
+func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
+	var mu sync.Mutex
+	slow := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		s := slow
+		mu.Unlock()
+		if s {
+			time.Sleep(600 * time.Millisecond)
+		}
+		io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100}]}`)
+	})
+	mux.HandleFunc("/api/v1/titles/1/copies", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"files":[]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), 10*time.Minute)
+	ctx := context.Background()
+	if _, err := cache.PageWithin(ctx, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	slow = true
+	mu.Unlock()
+	cache.mu.Lock()
+	cache.snap.At = time.Now().Add(-time.Minute)
+	old := cache.snap
+	cache.mu.Unlock()
+	start := time.Now()
+	s, err := cache.PageWithin(ctx, 100*time.Millisecond)
+	if err != nil || s != old || time.Since(start) > 400*time.Millisecond {
+		t.Fatalf("the old scores come back after the wait, not the scan's end: %v, same=%v, %s", err, s == old, time.Since(start))
+	}
+	time.Sleep(900 * time.Millisecond)
+	if cache.Peek() == old {
+		t.Error("the scan carries on after the answer and replaces the scores")
+	}
+}

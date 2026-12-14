@@ -180,6 +180,9 @@ func pollHook(ctx context.Context, c *Client, path string, declare func(context.
 	}
 }
 
+// pageWait is how long a page request waits for a scan. HolyArrs gives up on the plugin after 10 seconds.
+const pageWait = 7 * time.Second
+
 // feedAnswer is what HolyArrs reads back for a page file: a status, a type and the file bytes
 // (a Go []byte travels as base64 in JSON, which is what HolyArrs decodes).
 type feedAnswer struct {
@@ -200,7 +203,7 @@ func reply(ctx context.Context, cache *Cache, j job) map[string]any {
 	out := map[string]any{"job": json.RawMessage(j.ID)}
 	if j.Op != "file" || want.Path != pageFile {
 		out["data"] = feedAnswer{Status: 404}
-	} else if snap, err := cache.Page(ctx); err != nil {
+	} else if snap, err := cache.PageWithin(ctx, pageWait); err != nil {
 		log.Printf("could not read the library for the page: %v", err)
 		out["error"] = "could not read the library"
 	} else if page, err := RenderPage(snap); err != nil {
