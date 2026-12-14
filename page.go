@@ -109,11 +109,11 @@ td.why b{color:var(--text);font-weight:500;margin-right:8px}
 .score{display:inline-block;min-width:3.2ch;margin-left:-9px;text-align:left;border-radius:var(--r-pill);padding:2px 9px;font-weight:700;background:var(--surface-2)}
 .low{color:var(--fail)}.mid{color:var(--wait)}.hi{color:var(--ok)}
 .empty{display:none;text-align:center;color:var(--text-muted);padding:28px}
-dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow-x:hidden;overflow-y:auto;border:0;border-radius:var(--r-panel);background:var(--surface-1);color:var(--text);box-shadow:0 0 0 1px var(--line-strong),0 24px 60px rgb(0 0 0/40%);padding:20px 22px 22px}
+dialog{width:min(1080px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow-x:hidden;overflow-y:auto;border:0;border-radius:var(--r-panel);background:var(--surface-1);color:var(--text);box-shadow:0 0 0 1px var(--line-strong),0 24px 60px rgb(0 0 0/40%);padding:26px 30px 30px}
 dialog::backdrop{background:rgb(0 0 0/55%)}
 .mh{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 6px}
-#how h2{font:700 18px/1.2 var(--font);letter-spacing:-.01em;margin:0}
-#how .lead{margin:0 0 14px;color:var(--text-muted)}
+#how h2{font:700 20px/1.2 var(--font);letter-spacing:-.01em;margin:0}
+#how .lead{margin:0 0 18px;font-size:14px;color:var(--text-muted)}
 #how .lead b{color:var(--text);font-weight:600}
 .x{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--text-muted);cursor:pointer}
 .x:hover{background:var(--surface-2);color:var(--text)}.x:focus-visible{outline:2px solid var(--accent)}
@@ -124,8 +124,11 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 .info.spin svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.info.spin svg{animation:none}}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-@media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid+.grid{margin-top:16px}
+.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+#how .blk{padding:16px 18px}
+@media(max-width:800px){.grid,.grid.two{grid-template-columns:minmax(0,1fr)}}
 .blk{background:var(--surface-2);border-radius:var(--r-btn);padding:12px 14px;min-width:0}
 .blk h3{font:600 13px/1.3 var(--font);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
 .blk h3 i{font-style:normal;color:var(--text-muted);font-weight:500}
@@ -173,7 +176,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <div class="grid">
 <div class="blk"><h3>Video <i>85%</i></h3>
 <ol><li>Take the total bitrate, minus the audio.</li><li>Multiply it by the codec's efficiency.</li><li>Compare it with the reference bitrate for the resolution.</li></ol>
-<p>10-bit counts for 10% more.</p>
+<p>10-bit counts for 10% more: the codec's efficiency is multiplied by 1.1 for 10 and 12 bits a colour. A file that does not say stays at 8 bits.</p>
 <table class="kv"><tr><td>AV1</td><td>×1.8</td></tr><tr><td>HEVC</td><td>×1.5</td></tr><tr><td>VP9</td><td>×1.3</td></tr><tr><td>H.264</td><td>×1.0</td></tr></table></div>
 <div class="blk"><h3>Reference bitrate</h3>
 <table class="kv"><tr><td>4K</td><td>5.5 Mbit/s</td></tr><tr><td>1080p</td><td>3.5 Mbit/s</td></tr><tr><td>720p</td><td>2 Mbit/s</td></tr><tr><td>480p</td><td>1 Mbit/s</td></tr></table>
@@ -181,6 +184,12 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <div class="blk"><h3>Audio <i>15%</i></h3>
 <table class="kv"><tr><td>Lossless (TRUEHD, DTS-HD, FLAC)</td><td>100</td></tr><tr><td>EAC3</td><td>85</td></tr><tr><td>DTS, OPUS</td><td>80</td></tr><tr><td>AC3</td><td>75</td></tr><tr><td>AAC</td><td>70</td></tr><tr><td>Other</td><td>65</td></tr></table>
 <p>7.1 adds 5. Lossy stereo scores 60 (75 up to 1980), mono 40 (70 up to 1950).</p></div>
+</div>
+<div class="grid two">
+<div class="blk"><h3>Home card</h3>
+<p>The big figure is the average of every file: a movie counts for 1 and so does each episode, so a long show weighs more than a single film. Under it, the average of the movies and the average of the TV shows, apart.</p></div>
+<div class="blk"><h3>Keeping it up to date</h3>
+<p>The scores are worked out when the page opens, and the library is read again at most every ten minutes. The refresh button next to this one reads it again now and recalculates. Click a movie or an episode to open its page in the library (it needs HolyArrs 1.4.0 or newer).</p></div>
 </div>
 </dialog>
 <script type="application/json" id="data">{{.Data}}</script>
