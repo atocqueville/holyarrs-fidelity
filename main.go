@@ -190,7 +190,9 @@ type feedAnswer struct {
 
 // reply answers one page request. HolyArrs asks with op "file" and {"path": "<file>"}.
 func reply(ctx context.Context, cache *Cache, j job) map[string]any {
+	begin := time.Now()
 	log.Printf("page request: op=%q payload=%s", j.Op, truncate(string(j.Payload), 300))
+	defer func() { log.Printf("page request answered in %s", time.Since(begin).Round(time.Millisecond)) }()
 	var want struct {
 		Path string `json:"path"`
 	}
@@ -199,7 +201,7 @@ func reply(ctx context.Context, cache *Cache, j job) map[string]any {
 	if j.Op != "file" || want.Path != pageFile {
 		out["data"] = feedAnswer{Status: 404}
 	} else if snap, err := cache.Page(ctx); err != nil {
-		log.Printf("could not read the library: %v", err)
+		log.Printf("could not read the library for the page: %v", err)
 		out["error"] = "could not read the library"
 	} else if page, err := RenderPage(snap); err != nil {
 		log.Printf("could not build the page: %v", err)

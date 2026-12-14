@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -139,6 +141,17 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		}
 	}
 
+	var failed atomic.Int32
+	var firstErr atomic.Value
+	var slowest atomic.Int64
+	note := func(start time.Time, err error) {
+		if d := int64(time.Since(start)); d > slowest.Load() {
+			slowest.Store(d)
+		}
+		if err != nil && failed.Add(1) == 1 {
+			firstErr.Store(err.Error())
+		}
+	}
 	files := make([][]apiFile, len(movies))
 	episodes := make([][]apiEpisode, len(shows))
 	var wg sync.WaitGroup
@@ -158,7 +171,10 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			var cp struct {
 				Files []apiFile `json:"files"`
 			}
-			if err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/copies", id), nil, &cp); err == nil {
+			start := time.Now()
+			err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/copies", id), nil, &cp)
+			note(start, err)
+			if err == nil {
 				files[i] = cp.Files
 			}
 		})
@@ -169,12 +185,22 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			var ep struct {
 				Episodes []apiEpisode `json:"episodes"`
 			}
-			if err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/episodes?files=1", id), nil, &ep); err == nil {
+			start := time.Now()
+			err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/episodes?files=1", id), nil, &ep)
+			note(start, err)
+			if err == nil {
 				episodes[i] = ep.Episodes
 			}
 		})
 	}
 	wg.Wait()
+	if n := failed.Load(); n > 0 {
+		// Those titles are scored as if they had no file, so the page looks incomplete rather than failing.
+		log.Printf("scan: %d of %d title requests failed, the first with: %v", n, len(movies)+len(shows), firstErr.Load())
+	}
+	if d := time.Duration(slowest.Load()); d > 5*time.Second {
+		log.Printf("scan: the slowest title request took %s", d.Round(time.Millisecond))
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -476,14 +502,19 @@ func (k *Cache) pageAge() time.Duration {
 
 // refresh scans the library unless a snapshot younger than maxAge exists (and force is off).
 func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (*Snapshot, error) {
+	queued := time.Now()
 	k.fetch.Lock()
 	defer k.fetch.Unlock()
+	if w := time.Since(queued); w > 2*time.Second {
+		log.Printf("a scan waited %s for the scan already running", w.Round(time.Millisecond))
+	}
 	if s := k.Peek(); s != nil && !force && time.Since(s.At) < maxAge {
 		return s, nil
 	}
 	start := time.Now()
 	s, err := Fetch(ctx, k.c)
 	if err != nil {
+		log.Printf("scan failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 		if old := k.Peek(); old != nil {
 			return old, nil // keep showing the last good one
 		}
@@ -493,6 +524,9 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	k.snap = s
 	k.took = time.Since(start)
 	k.mu.Unlock()
+	if k.took > 5*time.Second {
+		log.Printf("scan took %s (%d movies, %d shows)", k.took.Round(time.Millisecond), len(s.Rows), len(s.Shows))
+	}
 	return s, nil
 }
 
