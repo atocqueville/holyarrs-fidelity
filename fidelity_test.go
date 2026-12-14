@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-// Golden values computed with the original Python scoring script (barème v3).
+// Golden values computed with the original Python scoring script (barème v3). Barème v4 lowered the 4K
+// reference bitrate from 9 to 5.5 Mbit/s: the 4K case below is the v3 value recomputed with it (it was 6.7).
 func TestNoteMatchesPython(t *testing.T) {
 	cases := []struct {
 		size             int64
@@ -26,7 +27,7 @@ func TestNoteMatchesPython(t *testing.T) {
 		{5800000000, 6780, 2017, 1080, "hevc", "ac3", "5.1", 9.1},
 		{26300000000, 6780, 2017, 1080, "h264", "truehd", "7.1", 9.6},
 		{2400000000, 6780, 2017, 1080, "hevc", "eac3", "5.1", 6.7},
-		{3700000000, 6000, 1960, 2160, "hevc", "flac", "1.0", 6.7},
+		{3700000000, 6000, 1960, 2160, "hevc", "flac", "1.0", 8.0},
 		{1700000000, 7200, 2023, 1080, "h264", "aac", "5.1", 4.2},
 		{9720000000, 12000, 2019, 1080, "hevc", "eac3", "5.1", 9.1},
 		{8000000000, 9000, 1962, 1080, "h264", "dts", "2.0", 9.0},

@@ -7,7 +7,7 @@ var Fidelity = (function () {
   'use strict';
   var AUDIO_MBPS = { truehd: 4.0, dtshd: 3.5, eac3: 0.45, dts: 1.5, ac3: 0.45, aac: 0.3, opus: 0.15 };
   var CODEC_EFF = { hevc: 1.5, av1: 1.8, vp9: 1.3, h264: 1.0 };
-  var REF_MBPS = { 2160: 9, 1080: 3.5, 720: 2.0, 480: 1.0 };
+  var REF_MBPS = { 2160: 5.5, 1080: 3.5, 720: 2.0, 480: 1.0 };
   var CAP_NOTE = { 2160: 10, 1080: 9.5, 720: 7, 480: 5 };
   var AUDIO_BASE = { eac3: 8.5, dts: 8, ac3: 7.5, aac: 7, opus: 8, vorbis: 6.5 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }

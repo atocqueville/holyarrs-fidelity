@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Fidelity score ("barème v3"): a /10 note (shown out of 100) built from the file's total bitrate,
+// Fidelity score ("barème v4"): a /10 note (shown out of 100) built from the file's total bitrate,
 // codec efficiency, resolution, film age and audio codec. 85% video, 15% audio.
 
 // File describes one movie file as the score sees it.
@@ -24,7 +24,7 @@ type File struct {
 var (
 	audioMbps = map[string]float64{"truehd": 4.0, "dtshd": 3.5, "eac3": 0.45, "dts": 1.5, "ac3": 0.45, "aac": 0.3, "opus": 0.15}
 	codecEff  = map[string]float64{"hevc": 1.5, "av1": 1.8, "vp9": 1.3, "h264": 1.0}
-	refMbps   = map[int]float64{2160: 9, 1080: 3.5, 720: 2.0, 480: 1.0}
+	refMbps   = map[int]float64{2160: 5.5, 1080: 3.5, 720: 2.0, 480: 1.0}
 	capNote   = map[int]float64{2160: 10, 1080: 9.5, 720: 7, 480: 5}
 	audioBase = map[string]float64{"eac3": 8.5, "dts": 8, "ac3": 7.5, "aac": 7, "opus": 8, "vorbis": 6.5}
 )

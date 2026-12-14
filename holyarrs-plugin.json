@@ -10,7 +10,7 @@
     "Open the Fidelity page from the plugin's card under Plugins, or look at the card on Home.",
     "Open a movie to see its score and what holds it back."
   ],
-  "whats_new": "A click on a movie or an episode opens its page in the library (HolyArrs 1.4.0 or newer; older ones show a note). The Home card averages every file, a movie and an episode counting the same, and gives the score of movies and of TV shows under it.",
+  "whats_new": "Click a movie or episode to open its library page (HolyArrs 1.4.0+). The Home card averages every file and shows movies and TV shows apart. 4K files are now measured against a lower reference bitrate (5.5 Mb/s, was 9), so they score higher.",
   "category": "Library",
   "developers": [
     "atocqueville"

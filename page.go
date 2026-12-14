@@ -171,7 +171,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <ol><li>Take the total bitrate, minus the audio.</li><li>Multiply it by the codec's efficiency.</li><li>Compare it with the reference bitrate for the resolution.</li></ol>
 <table class="kv"><tr><td>AV1</td><td>×1.8</td></tr><tr><td>HEVC</td><td>×1.5</td></tr><tr><td>VP9</td><td>×1.3</td></tr><tr><td>H.264</td><td>×1.0</td></tr></table></div>
 <div class="blk"><h3>Reference bitrate</h3>
-<table class="kv"><tr><td>4K</td><td>9 Mbit/s</td></tr><tr><td>1080p</td><td>3.5 Mbit/s</td></tr><tr><td>720p</td><td>2 Mbit/s</td></tr><tr><td>480p</td><td>1 Mbit/s</td></tr></table>
+<table class="kv"><tr><td>4K</td><td>5.5 Mbit/s</td></tr><tr><td>1080p</td><td>3.5 Mbit/s</td></tr><tr><td>720p</td><td>2 Mbit/s</td></tr><tr><td>480p</td><td>1 Mbit/s</td></tr></table>
 <p>Lowered for older films, which need less: ×0.8 up to 1985, ×0.6 up to 1965. The curve levels off near the top, with a cap per resolution: 4K 100, 1080p 95, 720p 70, 480p 50.</p></div>
 <div class="blk"><h3>Audio <i>15%</i></h3>
 <table class="kv"><tr><td>Lossless (TRUEHD, DTS-HD, FLAC)</td><td>100</td></tr><tr><td>EAC3</td><td>85</td></tr><tr><td>DTS, OPUS</td><td>80</td></tr><tr><td>AC3</td><td>75</td></tr><tr><td>AAC</td><td>70</td></tr><tr><td>Other</td><td>65</td></tr></table>
