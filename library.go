@@ -34,6 +34,7 @@ type Row struct {
 	Secs      float64 `json:"secs,omitempty"`     // and its running time in seconds
 	Points    int     `json:"points,omitempty"`   // for a show or a season, the sum of its episodes' scores out of 100 (each one rounded)
 	FPS       float64 `json:"fps,omitempty"`      // a movie's images a second, with Size and Secs what the page scores it from
+	Depth     int     `json:"depth,omitempty"`    // and its bits a colour
 	Season    int     `json:"season"`             // for a season or an episode, its number (0 for the specials)
 	Runtime   int     `json:"runtime,omitempty"`  // for a show, the minutes an episode runs when the episode itself does not say
 }
@@ -62,7 +63,7 @@ type apiMedia struct {
 	AChans  any     `json:"audio_channels"`
 	Seconds float64 `json:"runtime_seconds"`
 	FPS     any     `json:"frame_rate"` // images a second; a number, or missing
-	Depth   any     `json:"bit_depth"`  // 8 or 10 for now, read but not scored yet
+	Depth   any     `json:"bit_depth"`  // 8, 10 or 12: from 10 up the codec counts for 10% more
 }
 
 // asFloat reads a number the API may send as a number or as text, 0 when it is neither.
@@ -411,7 +412,7 @@ func fileFromCopy(f *apiFile, t apiTitle, rt float64) File {
 	if ch == "" {
 		ch = "5.1"
 	}
-	return File{Size: f.Size, Runtime: rt, Year: t.Year, Res: res, Video: vc, Audio: ac, Chans: ch, FPS: math.Max(asFloat(m.FPS), 0)}
+	return File{Size: f.Size, Runtime: rt, Year: t.Year, Res: res, Video: vc, Audio: ac, Chans: ch, FPS: math.Max(asFloat(m.FPS), 0), Depth: int(math.Max(asFloat(m.Depth), 0))}
 }
 
 func newRow(label string, f File, release string, est bool) Row {
@@ -419,7 +420,7 @@ func newRow(label string, f File, release string, est bool) Row {
 	return Row{
 		Film: label, Year: year, Note: f.Note(), Res: f.Res, Video: f.Video, Audio: f.Audio, Chans: f.Chans,
 		Mbps: round1(f.TotalMbps()), GB: round1(float64(f.Size) / 1e9), Release: release, Estimated: est,
-		Limit: f.Limit(), Size: f.Size, Secs: f.Runtime, FPS: f.FPS,
+		Limit: f.Limit(), Size: f.Size, Secs: f.Runtime, FPS: f.FPS, Depth: f.Depth,
 	}
 }
 

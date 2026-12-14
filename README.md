@@ -12,7 +12,7 @@ A [HolyArrs](https://holyarrs.com) plugin that scores every movie and TV show fi
 
 The score looks at the file itself, not the release label:
 
-- the video bitrate (total bitrate minus the audio), weighted by the codec (HEVC and AV1 count for more than H.264),
+- the video bitrate (total bitrate minus the audio), weighted by the codec (HEVC and AV1 count for more than H.264, and a 10-bit encode counts for 10% more than 8-bit),
 - the resolution (1080p and 4K have different reference bitrates), and the images a second: the reference rises in proportion above 24 (at most ×2.5, at 60), since a file at 60 needs more bits for the same picture,
 - the age of the film (older films need less bitrate to look good),
 - the audio codec and channels.

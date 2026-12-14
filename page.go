@@ -173,6 +173,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <div class="grid">
 <div class="blk"><h3>Video <i>85%</i></h3>
 <ol><li>Take the total bitrate, minus the audio.</li><li>Multiply it by the codec's efficiency.</li><li>Compare it with the reference bitrate for the resolution.</li></ol>
+<p>10-bit counts for 10% more.</p>
 <table class="kv"><tr><td>AV1</td><td>×1.8</td></tr><tr><td>HEVC</td><td>×1.5</td></tr><tr><td>VP9</td><td>×1.3</td></tr><tr><td>H.264</td><td>×1.0</td></tr></table></div>
 <div class="blk"><h3>Reference bitrate</h3>
 <table class="kv"><tr><td>4K</td><td>5.5 Mbit/s</td></tr><tr><td>1080p</td><td>3.5 Mbit/s</td></tr><tr><td>720p</td><td>2 Mbit/s</td></tr><tr><td>480p</td><td>1 Mbit/s</td></tr></table>
@@ -258,7 +259,7 @@ item.el=g;return g;}
 function redraw(item){var old=item.el;if(!old||!old.isConnected)return;var had=old.contains(document.activeElement),ne=groupEl(item);old.replaceWith(ne);
 if(had){var b=ne.querySelector('.tg');if(b)b.focus();}}
 
-function movieItem(m){var r=Fidelity.scoreFile({size:m[2],runtime:m[3],year:m[1],res:m[4],video:m[5],audio:m[6],chans:m[7],fps:m[9]||0});
+function movieItem(m){var r=Fidelity.scoreFile({size:m[2],runtime:m[3],year:m[1],res:m[4],video:m[5],audio:m[6],chans:m[7],fps:m[9]||0,depth:m[10]||0});
 r.film=m[0];r.year=m[1];r.ep=0;r.to=m[8]||0;
 return {k:'movie',r:r,hay:[m[0],m[1],resLabel(r.res),codec(r.video),codec(r.audio)].join(' ').toLowerCase()};}
 function showItem(o){var mk=function(x,year){return {film:x.n,year:year,note:x.nt,ep:x.ep,res:x.r,video:x.v,audio:x.a,chans:x.c,mbps:x.m,gb:x.g,limit:{short:x.w[0],head:x.w[1],detail:x.w[2]}};};
@@ -408,13 +409,13 @@ func displayName(r Row) string {
 }
 
 // pageData is what the page carries to build its tables. A movie is one small record, [name, year,
-// size, running time, resolution, video, audio, channels, title id, images a second], and the page scores it with score.js: that
+// size, running time, resolution, video, audio, channels, title id, images a second, bits a colour], and the page scores it with score.js: that
 // is what keeps a library of tens of thousands of movies inside the 20 MB HolyArrs reads of a plugin's
 // answer. It is JSON that is safe inside a script element (< > & are escaped).
 func pageData(s *Snapshot) (template.JS, error) {
 	movies := make([][]any, 0, len(s.Rows))
 	for _, r := range sortedByNote(s.Rows) {
-		movies = append(movies, []any{displayName(r), r.Year, r.Size, r.Secs, r.Res, r.Video, r.Audio, r.Chans, r.ID, r.FPS})
+		movies = append(movies, []any{displayName(r), r.Year, r.Size, r.Secs, r.Res, r.Video, r.Audio, r.Chans, r.ID, r.FPS, r.Depth})
 	}
 	shows := make([]pageShow, 0, len(s.Shows))
 	for _, r := range sortedByNote(s.Shows) {

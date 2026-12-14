@@ -108,6 +108,9 @@ func TestScoreJSMatchesGo(t *testing.T) {
 		} else if fps := []any{nil, 23.976, 24.0, 25.0, 29.97, 50.0, 59.94, 60.0, 120.0, "30", "", -5.0}[rng.Intn(12)]; fps != nil {
 			e.Slots[0].File.MediaInfo.FPS = fps // the images a second, which move the reference bitrate
 		}
+		if mi := e.Slots[0].File.MediaInfo; mi != nil {
+			mi.Depth = []any{nil, 8.0, 10.0, 12.0, "10", "", -1.0}[rng.Intn(7)] // the bits a colour: 10 and up lift the codec
+		}
 		if rng.Intn(4) == 0 {
 			m := 20 + rng.Intn(60)
 			e.Runtime = &m
@@ -213,7 +216,7 @@ func TestScoreJSMatchesGoForMovies(t *testing.T) {
 		files = append(files, File{Size: int64(50_000_000 + rng.Intn(60_000_000_000)), Runtime: float64(rng.Intn(14000)), Year: []int{0, 1930, 1950, 1965, 1980, 1985, 2000, 2024}[rng.Intn(8)],
 			Res: []int{480, 720, 1080, 2160}[rng.Intn(4)], Video: pick("h264", "hevc", "av1", "vp9", "mpeg2"),
 			Audio: pick("aac", "ac3", "eac3", "dts", "dtshd", "truehd", "flac", "opus", "vorbis", "mp3"), Chans: pick("1.0", "1", "2.0", "2", "5.1", "7.1", "6"),
-			FPS: []float64{0, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120}[rng.Intn(11)]})
+			FPS: []float64{0, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120}[rng.Intn(11)], Depth: []int{0, 8, 10, 12}[rng.Intn(4)]})
 	}
 	type js struct {
 		Size    int64   `json:"size"`
@@ -224,10 +227,11 @@ func TestScoreJSMatchesGoForMovies(t *testing.T) {
 		Audio   string  `json:"audio"`
 		Chans   string  `json:"chans"`
 		FPS     float64 `json:"fps"`
+		Depth   int     `json:"depth"`
 	}
 	var in []js
 	for _, f := range files {
-		in = append(in, js{f.Size, f.Runtime, f.Year, f.Res, f.Video, f.Audio, f.Chans, f.FPS})
+		in = append(in, js{f.Size, f.Runtime, f.Year, f.Res, f.Video, f.Audio, f.Chans, f.FPS, f.Depth})
 	}
 	dir := t.TempDir()
 	body, _ := json.Marshal(in)
@@ -380,6 +384,66 @@ func TestImagesPerSecondMoveTheReferenceBitrate(t *testing.T) {
 		f := fileFromCopy(&apiFile{Size: 1, MediaInfo: &apiMedia{Width: 1920, Height: 1080, FPS: tc.fps}}, apiTitle{Year: 2020}, 6000)
 		if f.FPS != tc.want {
 			t.Errorf("frame_rate %v read as %v, want %v", tc.fps, f.FPS, tc.want)
+		}
+	}
+}
+
+// A 10-bit encode counts for 10% more than the same file in 8 bits, through the codec: the reference bitrate is the
+// same, the bitrate it takes to score is a tenth lower. Go and score.js must agree, and the API's bit_depth must reach it.
+func TestTenBitsLiftTheCodec(t *testing.T) {
+	base := File{Size: 3_000_000_000, Runtime: 6000, Year: 2020, Res: 1080, Video: "hevc", Audio: "eac3", Chans: "5.1"}
+	at := func(d int) File { b := base; b.Depth = d; return b }
+	if at(0).Note() != at(8).Note() {
+		t.Errorf("a file that does not say its bits scores as at 8: %v and %v", at(0).Note(), at(8).Note())
+	}
+	if !(at(10).Note() > at(8).Note()) || at(12).Note() != at(10).Note() {
+		t.Errorf("10 bits must score above 8, and 12 as 10: 8:%v 10:%v 12:%v", at(8).Note(), at(10).Note(), at(12).Note())
+	}
+	if a, b := at(10).codecEff(), at(8).codecEff(); math.Abs(a/b-1.1) > 1e-9 {
+		t.Errorf("10 bits count for 10%% more: %v over %v", a, b)
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return
+	}
+	dir := t.TempDir()
+	var in []map[string]any
+	for _, d := range []int{0, 8, 10, 12} {
+		f := at(d)
+		in = append(in, map[string]any{"size": f.Size, "runtime": f.Runtime, "year": f.Year, "res": f.Res, "video": f.Video, "audio": f.Audio, "chans": f.Chans, "depth": d})
+	}
+	body, _ := json.Marshal(in)
+	for name, content := range map[string]string{"score.js": scoreJS, "in.json": string(body),
+		"run.js": `const F=require('./score.js');const a=JSON.parse(require('fs').readFileSync('./in.json','utf8'));process.stdout.write(JSON.stringify(a.map(x=>F.scoreFile(x))));`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(node, "run.js")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	var got []struct {
+		Note  float64
+		Limit struct{ Detail string }
+	}
+	if err := json.Unmarshal(out, &got); err != nil || len(got) != 4 {
+		t.Fatalf("answer: %v", err)
+	}
+	for i, d := range []int{0, 8, 10, 12} {
+		if got[i].Note != at(d).Note() || got[i].Limit.Detail != at(d).Limit().Detail {
+			t.Errorf("%d bits: score.js says %v (%q), Go says %v (%q)", d, got[i].Note, got[i].Limit.Detail, at(d).Note(), at(d).Limit().Detail)
+		}
+	}
+	for _, tc := range []struct {
+		d    any
+		want int
+	}{{10.0, 10}, {"10", 10}, {8.0, 8}, {nil, 0}, {"x", 0}, {-1.0, 0}} {
+		f := fileFromCopy(&apiFile{Size: 1, MediaInfo: &apiMedia{Width: 1920, Height: 1080, Depth: tc.d}}, apiTitle{Year: 2020}, 6000)
+		if f.Depth != tc.want {
+			t.Errorf("bit_depth %v read as %v, want %v", tc.d, f.Depth, tc.want)
 		}
 	}
 }

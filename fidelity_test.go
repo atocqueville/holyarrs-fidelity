@@ -149,7 +149,7 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 		t.Fatalf("bad answer %s (%v)", answered, err)
 	}
 	body := string(out.Data.Body)
-	if !strings.Contains(body, `["Old Film",1962,6000000000,6000,1080,"h264","ac3","2.0",1,0]`) || strings.Contains(body, "Odd Thing") {
+	if !strings.Contains(body, `["Old Film",1962,6000000000,6000,1080,"h264","ac3","2.0",1,0,0]`) || strings.Contains(body, "Odd Thing") {
 		t.Errorf("page body wrong: movie missing or another kind included")
 	}
 	if !strings.Contains(body, `"n":"Some Show","y":2020,"id":3`) {

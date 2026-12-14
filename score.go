@@ -20,6 +20,7 @@ type File struct {
 	Audio   string  // truehd, dtshd, eac3, dts, ac3, aac, opus, flac, vorbis
 	Chans   string  // "5.1", "7.1", "2.0", "1.0"
 	FPS     float64 // frames per second, 0 when the file does not say
+	Depth   int     // bits a colour has, 8 or 10, 0 when the file does not say
 }
 
 var (
@@ -103,11 +104,19 @@ func fpsFactor(fps float64) float64 {
 	return math.Max(1, math.Min(2.5, fps/24))
 }
 
+// depthBonus is what a 10-bit (or more) encode gains: it keeps flat colours and gradients free of bands and holds
+// the same picture with a little less bitrate, so its codec counts for 10% more.
+const depthBonus = 1.1
+
 func (f File) codecEff() float64 {
-	if ce, ok := codecEff[f.Video]; ok {
-		return ce
+	ce, ok := codecEff[f.Video]
+	if !ok {
+		ce = 0.7
 	}
-	return 0.7
+	if f.Depth >= 10 {
+		ce *= depthBonus
+	}
+	return ce
 }
 
 // videoNote is the /10 video score for a video bitrate, and whether the resolution's cap held it back.
