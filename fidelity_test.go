@@ -138,6 +138,9 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	if !strings.Contains(string(declared), `"file":"fidelity.html"`) {
 		t.Errorf("page not declared: %s", declared)
 	}
+	if !strings.Contains(string(declared), `"sidebar":{"section":"library"}`) {
+		t.Errorf("the page suggests last in the Library section, under Statistics: %s", declared)
+	}
 	var out struct {
 		Job  string `json:"job"`
 		Data struct {
@@ -346,8 +349,8 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.MinApp != "1.3.28" {
-		t.Errorf("min_app_version should be 1.3.28 (plugin pages fill the window), got %q", m.MinApp)
+	if m.MinApp != "1.4.0" {
+		t.Errorf("min_app_version should be 1.4.0 (a page opens a library page and suggests its place in the sidebar), got %q", m.MinApp)
 	}
 	if n := len([]rune(m.WhatsNew)); n > 300 { // the catalog check refuses a longer one
 		t.Errorf("whats_new is %d characters, the most is 300", n)

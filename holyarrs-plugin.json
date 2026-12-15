@@ -10,7 +10,7 @@
     "Open the Fidelity page from the plugin's card under Plugins, or look at the card on Home.",
     "Open a movie to see its score and what holds it back."
   ],
-  "whats_new": "Click a movie or episode to open its library page (HolyArrs 1.4.0+). The Home card averages every file and shows movies and TV shows apart. 4K is measured against a lower reference, 50/60 images/s files against a higher one, and 10-bit counts for more. A new button recalculates the scores now.",
+  "whats_new": "Click a movie or episode to open its library page. The Home card averages every file and shows movies and TV shows apart. 4K is measured against a lower reference, 50/60 images/s files against a higher one, and 10-bit counts for more. A new button recalculates the scores now.",
   "category": "Library",
   "developers": [
     "atocqueville"
@@ -20,7 +20,7 @@
   "support_email": "alex.detocqueville@gmail.com",
   "support_url": "https://github.com/atocqueville/holyarrs-fidelity/issues",
   "icon_file": "icon.svg",
-  "min_app_version": "1.3.28",
+  "min_app_version": "1.4.0",
   "access": {
     "hosts": [],
     "folders": [],

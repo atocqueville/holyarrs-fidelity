@@ -78,7 +78,9 @@ func main() {
 // serve declares the page, then answers page requests until stopped.
 func serve(ctx context.Context, c *Client, cache *Cache) {
 	declare := func(ctx context.Context) error {
-		pages := []map[string]string{{"id": pageID, "title": "Library scores", "file": pageFile}}
+		// sidebar only suggests the place: the owner still turns "In the sidebar" on, and may move it. Last in the
+		// Library section is right under Statistics, whatever the number of kinds before it.
+		pages := []map[string]any{{"id": pageID, "title": "Library scores", "file": pageFile, "sidebar": map[string]any{"section": "library"}}}
 		if err := c.JSON(ctx, "PUT", pagesPath, pages, nil); err != nil {
 			return err
 		}

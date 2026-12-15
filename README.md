@@ -46,7 +46,7 @@ The plugin only reads. It calls no outside website.
 
 Two switches, both on by default, in the plugin's settings on the Plugins page: **Card on Home** and **Card on each movie page**. Turn one off to hide that card. Saving restarts the plugin, and a Home card shown earlier can stay until it does.
 
-Needs HolyArrs 1.3.28 or newer: it draws a card row as a figure (1.3.19) and lets a plugin page fill the window under the top bar (1.3.28). Opening a library page from a movie or an episode needs HolyArrs 1.4.0; on an older one, a click shows a note and nothing else changes.
+Needs HolyArrs 1.4.0 or newer: it draws a card row as a figure (1.3.19), lets a plugin page fill the window under the top bar (1.3.28), and lets a plugin page open a HolyArrs page, the library page of a movie or an episode (1.4.0). The page also suggests its place in the sidebar, under Statistics, which a HolyArrs before 1.4.0 refuses.
 
 ## Develop
 

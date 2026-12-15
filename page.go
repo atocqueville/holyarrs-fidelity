@@ -189,7 +189,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <div class="blk"><h3>Home card</h3>
 <p>The big figure is the average of every file: a movie counts for 1 and so does each episode, so a long show weighs more than a single film. Under it, the average of the movies and the average of the TV shows, apart.</p></div>
 <div class="blk"><h3>Keeping it up to date</h3>
-<p>The scores are worked out when the page opens, from a fresh reading of the library when the last one is more than 30 seconds old. The Home card also follows every reading, and one is made on its own every 6 hours. The refresh button next to this one reads the library again now and recalculates. Click a movie or an episode to open its page in the library (it needs HolyArrs 1.4.0 or newer).</p></div>
+<p>The scores are worked out when the page opens, from a fresh reading of the library when the last one is more than 30 seconds old. The Home card also follows every reading, and one is made on its own every 6 hours. The refresh button next to this one reads the library again now and recalculates. Click a movie or an episode to open its page in the library.</p></div>
 </div>
 </dialog>
 <script type="application/json" id="data">{{.Data}}</script>
