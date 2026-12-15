@@ -55,6 +55,8 @@ type apiTitle struct {
 	Year    int    `json:"year"`
 	Kind    string `json:"kind"`
 	Runtime int    `json:"runtime_minutes"`
+	// Slots carry a movie's file in the list itself, with its media info: one request tells all movies.
+	Slots []apiSlot `json:"slots"`
 }
 
 type apiMedia struct {
@@ -165,8 +167,26 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			fn()
 		}()
 	}
+	// The list already holds each movie's files when its slots carry them with their media info; then the
+	// scan asks nothing more for movies. A HolyArrs that leaves them out gets one request a movie, as before.
+	fromList := false
+	for _, t := range movies {
+		for _, sl := range t.Slots {
+			if sl.File != nil && sl.File.MediaInfo != nil {
+				fromList = true
+			}
+		}
+	}
 	for i, t := range movies {
 		i, id := i, t.ID
+		if fromList {
+			for _, sl := range t.Slots {
+				if sl.File != nil {
+					files[i] = append(files[i], *sl.File)
+				}
+			}
+			continue
+		}
 		run(func() {
 			var cp struct {
 				Files []apiFile `json:"files"`

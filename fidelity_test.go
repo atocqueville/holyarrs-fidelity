@@ -531,3 +531,34 @@ func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
 		t.Error("the scan carries on after the answer and replaces the scores")
 	}
 }
+
+// The list of titles holds each movie's file, so the scan reads a library of movies with one request.
+func TestTheListOfTitlesSavesOneRequestPerMovie(t *testing.T) {
+	var mu sync.Mutex
+	copies := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"titles":[
+{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100,"slots":[{"state":"present","file":{"State":"present","Role":"main","Size":6000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"ac3","video_codec":"h264","audio_channels":"2.0","runtime_seconds":6000}}}]},
+{"id":2,"name":"Wanted","year":2020,"kind":"movie","runtime_minutes":100,"slots":[{"state":"wanted"}]}]}`)
+	})
+	mux.HandleFunc("/api/v1/titles/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		copies++
+		mu.Unlock()
+		io.WriteString(w, `{"files":[]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	snap, err := Fetch(context.Background(), NewClient(srv.URL, "tok", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copies != 0 {
+		t.Errorf("no request a movie when the list holds the files: %d", copies)
+	}
+	if len(snap.Rows) != 1 || snap.Rows[0].Film != "Old Film (1962)" || snap.Rows[0].Res != 1080 || len(snap.NoFile) != 1 {
+		t.Errorf("one scored movie and one without a file: %+v, %v", snap.Rows, snap.NoFile)
+	}
+}
