@@ -562,3 +562,27 @@ func TestTheListOfTitlesSavesOneRequestPerMovie(t *testing.T) {
 		t.Errorf("one scored movie and one without a file: %+v, %v", snap.Rows, snap.NoFile)
 	}
 }
+
+// A scan started from the page is put on Home too, so the figure there does not wait for the next scan of its own.
+func TestAScanFromThePageUpdatesHome(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"titles":[]}`) })
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	got := make(chan *Snapshot, 1)
+	cache.OnScan(func(s *Snapshot) { got <- s })
+	snap, err := cache.Page(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case s := <-got:
+		if s != snap {
+			t.Error("Home gets the scan the page shows")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Home was not told of the scan")
+	}
+}

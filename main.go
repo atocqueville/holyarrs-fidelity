@@ -19,6 +19,7 @@ const (
 	pageID       = "fidelity"
 	pageFile     = "fidelity.html"
 	cacheTime    = 10 * time.Minute
+	keepTime     = 6 * time.Hour // between two scans nobody asked for
 )
 
 // job is what HolyArrs hands out on the pages hook.
@@ -115,20 +116,27 @@ func serveSections(ctx context.Context, c *Client, cache *Cache, opts Options) {
 	})
 }
 
-// keepWidget scans the library now and then, and puts the result on Home.
+// keepWidget scans the library now and then so the cards have something to show, and puts every scan on
+// Home, a scan started from the page included. Nothing runs in the background when no card is turned on:
+// the page scans when it is opened.
 func keepWidget(ctx context.Context, c *Client, cache *Cache, opts Options) {
+	if !opts.Home && !opts.MoviePage {
+		return
+	}
+	if opts.Home {
+		cache.OnScan(func(snap *Snapshot) {
+			if err := c.JSON(ctx, "PUT", widgetPath, WidgetCard(snap), nil); err != nil && ctx.Err() == nil {
+				log.Printf("updating the Home widget failed: %v", err)
+			}
+		})
+	}
 	for ctx.Err() == nil {
-		wait := cacheTime
-		snap, err := cache.refresh(ctx, true, cacheTime)
-		if err != nil {
+		wait := keepTime
+		if _, err := cache.refresh(ctx, true, cacheTime); err != nil {
 			if ctx.Err() == nil {
 				log.Printf("could not read the library: %v", err)
 			}
 			wait = time.Minute
-		} else if !opts.Home {
-			// nothing to show on Home; the scan still runs so the page stays warm
-		} else if err := c.JSON(ctx, "PUT", widgetPath, WidgetCard(snap), nil); err != nil && ctx.Err() == nil {
-			log.Printf("updating the Home widget failed: %v", err)
 		}
 		select {
 		case <-ctx.Done():

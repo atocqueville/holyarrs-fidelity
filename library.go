@@ -474,12 +474,20 @@ func round1(x float64) float64 { return float64(int(x*10+0.5)) / 10 }
 
 // Cache keeps the last snapshot so a page view does not rescan the library each time.
 type Cache struct {
-	fetch sync.Mutex // one scan at a time
-	mu    sync.RWMutex
-	c     *Client
-	snap  *Snapshot
-	ttl   time.Duration
-	took  time.Duration // how long the last scan took
+	fetch  sync.Mutex // one scan at a time
+	mu     sync.RWMutex
+	c      *Client
+	snap   *Snapshot
+	ttl    time.Duration
+	took   time.Duration   // how long the last scan took
+	onScan func(*Snapshot) // told of every new scan, whoever asked for it
+}
+
+// OnScan sets what runs after each scan: the Home card follows a scan started from the page too.
+func (k *Cache) OnScan(f func(*Snapshot)) {
+	k.mu.Lock()
+	k.onScan = f
+	k.mu.Unlock()
 }
 
 func NewCache(c *Client, ttl time.Duration) *Cache { return &Cache{c: c, ttl: ttl} }
@@ -572,7 +580,11 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	k.mu.Lock()
 	k.snap = s
 	k.took = time.Since(start)
+	notify := k.onScan
 	k.mu.Unlock()
+	if notify != nil {
+		go notify(s)
+	}
 	if k.took > 5*time.Second {
 		log.Printf("scan took %s (%d movies, %d shows)", k.took.Round(time.Millisecond), len(s.Rows), len(s.Shows))
 	}
