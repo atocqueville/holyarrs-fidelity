@@ -10,7 +10,7 @@
     "Open the Fidelity page from the plugin's card under Plugins, or look at the card on Home.",
     "Open a movie to see its score and what holds it back."
   ],
-  "whats_new": "Click a movie or episode to open its library page. The Home card averages every file and shows movies and TV shows apart. 4K is measured against a lower reference, 50/60 images/s files against a higher one, and 10-bit counts for more. A new button recalculates the scores now.",
+  "whats_new": "Click a movie or episode to open its library page. The Home card averages every file and shows when it last synced. 4K is measured against a lower reference, 50/60 images/s files against a higher one, and 10-bit counts for more. A new button recalculates the scores now.",
   "category": "Library",
   "developers": [
     "atocqueville"
@@ -38,7 +38,7 @@
       "label": "Card on Home",
       "type": "toggle",
       "default": true,
-      "help": "The average score of all your files, movies and episodes, and the average of each kind."
+      "help": "The average score of all your files, movies and episodes, and when it last synced."
     },
     {
       "key": "show_movie_page",

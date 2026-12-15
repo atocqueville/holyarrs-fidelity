@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // Card is what HolyArrs draws for a Home widget or a title page section. It is plain data:
@@ -63,7 +64,7 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 }
 
 // WidgetCard is the Home widget: the library average as one figure drawn like a Home tile, which
-// is also the link to the Fidelity page, and under it the average of each kind. Every file counts once,
+// is also the link to the Fidelity page, and under it the time of the last scan. Every file counts once,
 // a movie as much as an episode, so the figure is the average score of all the files and a long show
 // weighs what its episodes weigh.
 func WidgetCard(s *Snapshot) Card {
@@ -81,14 +82,7 @@ func WidgetCard(s *Snapshot) Card {
 		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No file to score yet"}}}
 	}
 	avg := func(sum, n int) int { return int(math.Round(float64(sum) / float64(n))) }
-	var parts []string
-	if movies > 0 {
-		parts = append(parts, fmt.Sprintf("%d for movies", avg(movieSum, movies)))
-	}
-	if episodes > 0 {
-		parts = append(parts, fmt.Sprintf("%d for TV shows", avg(showSum, episodes)))
-	}
 	return Card{Title: "Fidelity", Rows: []CardRow{
-		{Value: fmt.Sprint(avg(movieSum+showSum, files)), Text: "/ 100 · library average", Sub: clean(strings.Join(parts, " · ")), Link: pagePath},
+		{Value: fmt.Sprint(avg(movieSum+showSum, files)), Text: "/ 100 · library average", Sub: "Synced " + s.At.In(time.Local).Format("Jan 2, 15:04 MST"), Link: pagePath},
 	}}
 }

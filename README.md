@@ -3,7 +3,7 @@
 A [HolyArrs](https://holyarrs.com) plugin that scores every movie and TV show file in your library out of 100, so you can decide what to upgrade next. It shows up in three places:
 
 - a **Fidelity** page, opened from the plugin's card on the Plugins page, with the lowest scores first. A **Movies / TV shows** switch left of the search bar changes the list; a show is one line, with its number of episodes and the average score of its episodes. Click it to open its seasons, each with its own score, and click a season to open its episodes. Click a movie or an episode to open its page in the library (an episode opens its show, which has no page of its own for it),
-- a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and under it the average of the movies and of the TV shows. The average is the one of every file, movies and episodes together: a movie counts for one and an episode counts for one, so a long show weighs what its episodes weigh,
+- a **card on Home**: the library average as a figure like the Home tiles, which opens the page, and under it the date and time of the last scan. The average is the one of every file, movies and episodes together: a movie counts for one and an episode counts for one, so a long show weighs what its episodes weigh,
 - a **card on each movie page**: its score and what holds it back.
 
 ![The Fidelity page in HolyArrs: search and filters, then the movies with the lowest scores first and what holds each score back](docs/screenshot.png)

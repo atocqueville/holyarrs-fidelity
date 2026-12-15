@@ -298,15 +298,15 @@ func TestTheHomeAverageCountsEveryFileOnce(t *testing.T) {
 	if got := c.Rows[0].Value; got != want {
 		t.Errorf("the average over 1 movie and 20 episodes is %s, the card says %s", want, got)
 	}
-	wantSub := fmt.Sprintf("%d for movies · %d for TV shows", msum, int(math.Round(float64(ssum)/20)))
-	if c.Rows[0].Sub != wantSub {
-		t.Errorf("the line under the figure is %q, want %q", c.Rows[0].Sub, wantSub)
+	at := time.Date(2026, 12, 14, 11, 14, 0, 0, time.UTC)
+	if sub := WidgetCard(&Snapshot{At: at, Rows: []Row{movie}}).Rows[0].Sub; sub != "Synced "+at.In(time.Local).Format("Jan 2, 15:04 MST") {
+		t.Errorf("the line under the figure is the time of the scan: %q", sub)
 	}
 	// Only shows, only movies, and nothing.
 	if v := WidgetCard(&Snapshot{Shows: []Row{row}}).Rows[0].Value; v != fmt.Sprint(int(math.Round(float64(ssum)/20))) {
 		t.Errorf("a library of shows only: %s", v)
 	}
-	if v := WidgetCard(&Snapshot{Rows: []Row{movie}}).Rows[0]; v.Value != fmt.Sprint(score100(movie.Note)) || strings.Contains(v.Sub, "TV") {
+	if v := WidgetCard(&Snapshot{Rows: []Row{movie}}).Rows[0]; v.Value != fmt.Sprint(score100(movie.Note)) {
 		t.Errorf("a library of movies only: %+v", v)
 	}
 	if c := WidgetCard(&Snapshot{}); c.Rows[0].Value != "" || !strings.Contains(c.Rows[0].Text, "No file") {
