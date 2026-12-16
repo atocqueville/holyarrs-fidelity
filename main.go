@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"log"
 	"os"
@@ -193,8 +194,12 @@ func pollHook(ctx context.Context, c *Client, path string, declare func(context.
 	}
 }
 
-// pageWait is how long a page request waits for a scan. HolyArrs gives up on the plugin after 10 seconds.
-const pageWait = 7 * time.Second
+// A page request waits quickWait for a scan; a scan still running after that gets the loader page, which asks
+// again. HolyArrs gives up on the plugin after 10 seconds. After patience of scanning, old scores are shown.
+const (
+	quickWait = 400 * time.Millisecond
+	patience  = 30 * time.Second
+)
 
 // feedAnswer is what HolyArrs reads back for a page file: a status, a type and the file bytes
 // (a Go []byte travels as base64 in JSON, which is what HolyArrs decodes).
@@ -216,7 +221,9 @@ func reply(ctx context.Context, cache *Cache, j job) map[string]any {
 	out := map[string]any{"job": json.RawMessage(j.ID)}
 	if j.Op != "file" || want.Path != pageFile {
 		out["data"] = feedAnswer{Status: 404}
-	} else if snap, err := cache.PageWithin(ctx, pageWait); err != nil {
+	} else if snap, err := cache.PageWithin(ctx, quickWait, patience); errors.Is(err, errScanning) {
+		out["data"] = feedAnswer{Status: 200, Type: "text/html; charset=utf-8", Body: []byte(loadingPage)}
+	} else if err != nil {
 		log.Printf("could not read the library for the page: %v", err)
 		out["error"] = "could not read the library"
 	} else if page, err := RenderPage(snap); err != nil {

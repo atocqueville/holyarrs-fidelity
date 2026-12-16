@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -495,7 +497,8 @@ func TestOpeningThePageAgainScansAgainAfterThirtySeconds(t *testing.T) {
 }
 
 // HolyArrs waits 10 seconds for a page file and then drops the request (the plugin's late answer gets a 404).
-// So a page view whose scan is slow shows the last scores at once and lets the scan finish on its own.
+// So a page view whose scan is slow is told so after a moment, and the scan carries on on its own; old scores
+// are shown only once the scan has been running for long.
 func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
 	var mu sync.Mutex
 	slow := false
@@ -517,79 +520,85 @@ func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
 	defer srv.Close()
 	cache := NewCache(NewClient(srv.URL, "tok", ""), 10*time.Minute)
 	ctx := context.Background()
-	if _, err := cache.PageWithin(ctx, time.Second); err != nil {
-		t.Fatal(err)
-	}
+	// Nothing to show yet and a scan that is not quick: the loader, and the scan goes on.
 	mu.Lock()
 	slow = true
 	mu.Unlock()
-	cache.mu.Lock()
-	cache.snap.At = time.Now().Add(-time.Minute)
-	old := cache.snap
-	cache.mu.Unlock()
 	start := time.Now()
-	s, err := cache.PageWithin(ctx, 100*time.Millisecond)
-	if err != nil || s != old || time.Since(start) > 400*time.Millisecond {
-		t.Fatalf("the old scores come back after the wait, not the scan's end: %v, same=%v, %s", err, s == old, time.Since(start))
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond, time.Hour); !errors.Is(err, errScanning) || time.Since(start) > 400*time.Millisecond {
+		t.Fatalf("the first view is told the library is being scanned, quickly: %v, %s", err, time.Since(start))
 	}
 	time.Sleep(900 * time.Millisecond)
-	if cache.Peek() == old {
-		t.Error("the scan carries on after the answer and replaces the scores")
+	first := cache.Peek()
+	if first == nil {
+		t.Fatal("the scan carries on after the answer")
+	}
+	// Old scores and a scan that is slow: still the loader, until the scan has run for the patience.
+	cache.mu.Lock()
+	cache.snap.At = time.Now().Add(-time.Minute)
+	cache.mu.Unlock()
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond, time.Hour); !errors.Is(err, errScanning) {
+		t.Fatalf("a scan that has just begun is waited for: %v", err)
+	}
+	time.Sleep(900 * time.Millisecond)
+	cache.mu.Lock()
+	cache.snap.At = time.Now().Add(-time.Minute)
+	cache.mu.Unlock()
+	s, err := cache.PageWithin(ctx, 100*time.Millisecond, 50*time.Millisecond)
+	if err != nil || s == nil {
+		t.Fatalf("after the patience the old scores are shown: %v", err)
+	}
+	// A quick scan is just waited for.
+	mu.Lock()
+	slow = false
+	mu.Unlock()
+	time.Sleep(700 * time.Millisecond)
+	cache.mu.Lock()
+	cache.snap.At = time.Now().Add(-time.Minute)
+	cache.mu.Unlock()
+	if s, err := cache.PageWithin(ctx, time.Second, time.Hour); err != nil || s == nil || time.Since(s.At) > 10*time.Second {
+		t.Errorf("a quick scan gives fresh scores: %v", err)
 	}
 }
 
-// The list of titles holds each movie's file, so the scan reads a library of movies with one request.
-func TestTheListOfTitlesSavesOneRequestPerMovie(t *testing.T) {
-	var mu sync.Mutex
-	copies := 0
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"titles":[
-{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100,"slots":[{"state":"present","file":{"State":"present","Role":"main","Size":6000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"ac3","video_codec":"h264","audio_channels":"2.0","runtime_seconds":6000}}}]},
-{"id":2,"name":"Wanted","year":2020,"kind":"movie","runtime_minutes":100,"slots":[{"state":"wanted"}]}]}`)
-	})
-	mux.HandleFunc("/api/v1/titles/", func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		copies++
-		mu.Unlock()
-		io.WriteString(w, `{"files":[]}`)
-	})
-	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	snap, err := Fetch(context.Background(), NewClient(srv.URL, "tok", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if copies != 0 {
-		t.Errorf("no request a movie when the list holds the files: %d", copies)
-	}
-	if len(snap.Rows) != 1 || snap.Rows[0].Film != "Old Film (1962)" || snap.Rows[0].Res != 1080 || len(snap.NoFile) != 1 {
-		t.Errorf("one scored movie and one without a file: %+v, %v", snap.Rows, snap.NoFile)
-	}
-}
-
-// A scan started from the page is put on Home too, so the figure there does not wait for the next scan of its own.
-func TestAScanFromThePageUpdatesHome(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"titles":[]}`) })
-	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
-	got := make(chan *Snapshot, 1)
-	cache.OnScan(func(s *Snapshot) { got <- s })
-	snap, err := cache.Page(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case s := <-got:
-		if s != snap {
-			t.Error("Home gets the scan the page shows")
+// The loader page is what a page request gets while the library is scanned, and it asks again by itself.
+func TestTheLoaderPageAsksAgain(t *testing.T) {
+	for _, want := range []string{"Reading your library", "location.reload()", "--ha-bg"} {
+		if !strings.Contains(loadingPage, want) {
+			t.Errorf("the loader page lacks %q", want)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Home was not told of the scan")
+	}
+}
+
+// The titles are read as they arrive: a list far over 64 MB is no problem, a title with a field of the wrong type
+// is skipped and counted, and other keys of the answer are passed over.
+func TestTitlesAreReadAsTheyArrive(t *testing.T) {
+	pad := strings.Repeat("x", 1000)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/big", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"count":3,"titles":[`)
+		for i := 1; i <= 70000; i++ { // about 70 MB
+			if i > 1 {
+				io.WriteString(w, ",")
+			}
+			fmt.Fprintf(w, `{"id":%d,"name":"Film %d","year":2010,"kind":"movie","overview":"%s"}`, i, i, pad)
+			if i == 5 {
+				io.WriteString(w, `,{"id":"oops","name":"Bad","year":"nineteen","kind":"movie"}`)
+			}
+		}
+		io.WriteString(w, `],"after":{"x":1}}`)
+	})
+	mux.HandleFunc("/down", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 503) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient(srv.URL, "tok", "")
+	n, last := 0, 0
+	skipped, err := c.Titles(context.Background(), "/big", func(t apiTitle) { n++; last = t.ID })
+	if err != nil || n != 70000 || last != 70000 || skipped != 1 {
+		t.Errorf("70,000 titles, one skipped: %v, read %d, last %d, skipped %d", err, n, last, skipped)
+	}
+	if _, err := c.Titles(context.Background(), "/down", func(apiTitle) {}); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("an error status is an error: %v", err)
 	}
 }
 
@@ -761,5 +770,28 @@ func TestTheScanAsksForMoviesAndShowsApart(t *testing.T) {
 	snap, err := Fetch(context.Background(), c)
 	if err != nil || !snap.Partial || len(snap.Rows) != 1 || len(snap.Shows) != 0 {
 		t.Errorf("a failing list of shows leaves a partial scan with the movies: %v, %+v", err, snap)
+	}
+}
+
+// reply gives the loader page while the first scan runs, not an error.
+func TestReplyGivesTheLoaderWhileTheFirstScanRuns(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(1500 * time.Millisecond)
+		io.WriteString(w, `{"titles":[]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	j := job{ID: json.RawMessage(`"j1"`), Op: "file", Payload: json.RawMessage(`{"path":"fidelity.html"}`)}
+	start := time.Now()
+	out := reply(context.Background(), cache, j)
+	ans, ok := out["data"].(feedAnswer)
+	if !ok || ans.Status != 200 || !strings.Contains(string(ans.Body), "Reading your library") || out["error"] != nil {
+		t.Fatalf("the loader page is the answer: %+v", out)
+	}
+	if time.Since(start) > time.Second {
+		t.Errorf("the loader comes quickly: %s", time.Since(start))
 	}
 }

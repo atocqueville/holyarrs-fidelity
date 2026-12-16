@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -127,17 +128,17 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	// and every season, which the scan never reads, and a failure of one list does not lose the other. Each
 	// answer is sorted again by kind here, so a HolyArrs that ignores kind gives the same result.
 	list := func(kind string) ([]apiTitle, error) {
-		var tl struct {
-			Titles []apiTitle `json:"titles"`
-		}
-		if err := c.JSON(ctx, http.MethodGet, "/api/v1/titles?kind="+kind, nil, &tl); err != nil {
-			return nil, fmt.Errorf("%s titles: %w", kind, err)
-		}
 		var out []apiTitle
-		for _, t := range tl.Titles {
+		skipped, err := c.Titles(ctx, "/api/v1/titles?kind="+kind, func(t apiTitle) {
 			if t.Kind == kind {
 				out = append(out, t)
 			}
+		})
+		if skipped > 0 {
+			log.Printf("scan: %d %s titles skipped: a field of theirs is not what the plugin reads", skipped, kind)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s titles: %w", kind, err)
 		}
 		return out, nil
 	}
@@ -509,14 +510,16 @@ func round1(x float64) float64 { return float64(int(x*10+0.5)) / 10 }
 
 // Cache keeps the last snapshot so a page view does not rescan the library each time.
 type Cache struct {
-	fetch  sync.Mutex // one scan at a time
-	mu     sync.RWMutex
-	c      *Client
-	snap   *Snapshot
-	ttl    time.Duration
-	took   time.Duration   // how long the last scan took
-	onScan func(*Snapshot) // told of every new scan, whoever asked for it
-	retry  bool            // the last scan did not give a whole picture: the next one should come soon
+	fetch     sync.Mutex // one scan at a time
+	mu        sync.RWMutex
+	c         *Client
+	snap      *Snapshot
+	ttl       time.Duration
+	took      time.Duration   // how long the last scan took
+	onScan    func(*Snapshot) // told of every new scan, whoever asked for it
+	scanning  bool            // a scan is running
+	scanStart time.Time       // since when
+	retry     bool            // the last scan did not give a whole picture: the next one should come soon
 }
 
 func (k *Cache) setRetry(v bool) {
@@ -563,11 +566,15 @@ func (k *Cache) Page(ctx context.Context) (*Snapshot, error) {
 	return k.refresh(ctx, false, k.pageAge())
 }
 
+// errScanning says the library is still being read and there are no scores to show yet (or none worth showing).
+var errScanning = errors.New("the library is still being scanned")
+
 // PageWithin is Page for a request HolyArrs gives up on: it waits 10 seconds for the plugin's answer and then
-// drops the request, so a late answer is refused with a 404. When the scan is not done after d, the last snapshot
-// is shown as it is and the scan carries on, so the next view has the new scores. With no snapshot yet there is
-// nothing to show, so it keeps waiting.
-func (k *Cache) PageWithin(ctx context.Context, d time.Duration) (*Snapshot, error) {
+// drops the request, so a late answer is refused with a 404. A scan that is not done after quick is left to
+// finish, and the page is told so with errScanning: it shows a loader that asks again. Only when the scan has
+// run for patience already, and there are old scores, are those shown as they are, so that a hung scan never
+// keeps the page behind a loader.
+func (k *Cache) PageWithin(ctx context.Context, quick, patience time.Duration) (*Snapshot, error) {
 	type result struct {
 		s   *Snapshot
 		err error
@@ -580,16 +587,18 @@ func (k *Cache) PageWithin(ctx context.Context, d time.Duration) (*Snapshot, err
 	select {
 	case r := <-done:
 		return r.s, r.err
-	case <-time.After(d):
-		if s := k.Peek(); s != nil {
-			log.Printf("the scan is not done after %s: showing the scores from %s", d, s.At.Format(time.RFC3339))
-			return s, nil
-		}
-		r := <-done
-		return r.s, r.err
+	case <-time.After(quick):
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	k.mu.RLock()
+	scanning, since, old := k.scanning, k.scanStart, k.snap
+	k.mu.RUnlock()
+	if scanning && old != nil && time.Since(since) > patience {
+		log.Printf("the scan has run for %s: showing the scores from %s", time.Since(since).Round(time.Second), old.At.Format(time.RFC3339))
+		return old, nil
+	}
+	return nil, errScanning
 }
 
 func (k *Cache) pageAge() time.Duration {
@@ -618,7 +627,13 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 		return s, nil
 	}
 	start := time.Now()
+	k.mu.Lock()
+	k.scanning, k.scanStart = true, start
+	k.mu.Unlock()
 	s, err := Fetch(ctx, k.c)
+	k.mu.Lock()
+	k.scanning = false
+	k.mu.Unlock()
 	if err != nil {
 		log.Printf("scan failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 		if old := k.Peek(); old != nil {

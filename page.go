@@ -527,3 +527,27 @@ func upperFirst(s string) string {
 	r := []rune(s)
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
+
+// loadingPage is what a page request gets while the library is being scanned: a loader that asks again, with
+// the theme HolyArrs hands every page (the --ha-* variables, with a fallback for an older HolyArrs). The address
+// the page was loaded from lasts about ten minutes, so it stops asking a little before that.
+const loadingPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fidelity</title>
+<style>
+html,body{margin:0;height:100%}
+body{display:grid;place-items:center;background:var(--ha-bg,#111);color:var(--ha-text,#eee);font:15px/1.5 var(--ha-font,system-ui,sans-serif)}
+.box{text-align:center;padding:24px;max-width:360px}
+.sp{width:28px;height:28px;margin:0 auto 14px;border:3px solid var(--ha-line-strong,#444);border-top-color:var(--ha-accent,#8ab4ff);border-radius:50%;animation:r 1s linear infinite}
+p{margin:0;color:var(--ha-text-muted,#aaa)}h1{font-size:17px;margin:0 0 6px;font-weight:600}
+@keyframes r{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sp{animation:none}}
+</style></head><body><div class="box"><div class="sp" aria-hidden="true"></div>
+<h1 id="t">Reading your library…</h1><p id="m">The scores appear as soon as the scan is done.</p></div>
+<script>
+var t0=Date.now();
+setTimeout(function again(){
+if(Date.now()-t0>8*60*1000){document.getElementById('t').textContent='This is taking long';
+document.getElementById('m').textContent='Leave this page and open it again in a moment.';document.querySelector('.sp').hidden=true;return;}
+location.reload();},1500);
+</script></body></html>`
