@@ -123,19 +123,39 @@ type apiDownload struct {
 
 // Fetch reads the library through the HolyArrs API and scores every movie.
 func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
-	var tl struct {
-		Titles []apiTitle `json:"titles"`
-	}
-	if err := c.JSON(ctx, http.MethodGet, "/api/v1/titles", nil, &tl); err != nil {
-		return nil, fmt.Errorf("titles: %w", err)
+	// Movies and shows are asked for apart (kind=): the full list also builds every artist of a music library
+	// and every season, which the scan never reads, and a failure of one list does not lose the other. Each
+	// answer is sorted again by kind here, so a HolyArrs that ignores kind gives the same result.
+	list := func(kind string) ([]apiTitle, error) {
+		var tl struct {
+			Titles []apiTitle `json:"titles"`
+		}
+		if err := c.JSON(ctx, http.MethodGet, "/api/v1/titles?kind="+kind, nil, &tl); err != nil {
+			return nil, fmt.Errorf("%s titles: %w", kind, err)
+		}
+		var out []apiTitle
+		for _, t := range tl.Titles {
+			if t.Kind == kind {
+				out = append(out, t)
+			}
+		}
+		return out, nil
 	}
 	var movies, shows []apiTitle
-	for _, t := range tl.Titles {
-		switch t.Kind {
-		case "movie":
-			movies = append(movies, t)
-		case "show":
-			shows = append(shows, t)
+	var movieErr, showErr error
+	var lists sync.WaitGroup
+	lists.Add(2)
+	go func() { defer lists.Done(); movies, movieErr = list("movie") }()
+	go func() { defer lists.Done(); shows, showErr = list("show") }()
+	lists.Wait()
+	if movieErr != nil && showErr != nil {
+		return nil, movieErr
+	}
+	listFailed := 0
+	for _, err := range []error{movieErr, showErr} {
+		if err != nil {
+			log.Printf("scan: %v", err)
+			listFailed++
 		}
 	}
 
@@ -234,7 +254,7 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		return nil, err
 	}
 
-	snap := &Snapshot{At: time.Now().UTC(), Partial: failed.Load() > 0}
+	snap := &Snapshot{At: time.Now().UTC(), Partial: failed.Load() > 0 || listFailed > 0}
 	for i, t := range movies {
 		rt := float64(t.Runtime) * 60
 		if t.Runtime == 0 {

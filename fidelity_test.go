@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -447,9 +448,11 @@ func TestOpeningThePageAgainScansAgainAfterThirtySeconds(t *testing.T) {
 	var mu sync.Mutex
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		scans++
-		mu.Unlock()
+		if r.URL.Query().Get("kind") == "movie" { // a scan asks for the movies and for the shows
+			mu.Lock()
+			scans++
+			mu.Unlock()
+		}
 		io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100}]}`)
 	})
 	mux.HandleFunc("/api/v1/titles/1/copies", func(w http.ResponseWriter, r *http.Request) {
@@ -701,5 +704,62 @@ func TestAPartialScanDoesNotReplaceAWholeOne(t *testing.T) {
 	first := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
 	if s, err := first.refresh(ctx, true, time.Minute); err != nil || !s.Partial || !first.NeedsRetry() || len(s.Rows) != 1 {
 		t.Errorf("a first scan that is partial is shown: %v, %+v", err, s)
+	}
+}
+
+// A scan asks for the movies and for the shows apart, never for the artists of a music library. Each list is
+// sorted by kind again, so a HolyArrs that ignores kind does not give a title twice; and when one list fails the
+// scan is partial and the other list is still read.
+func TestTheScanAsksForMoviesAndShowsApart(t *testing.T) {
+	all := `[{"id":1,"name":"Film","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":50,"name":"Show","year":2015,"kind":"show","runtime_minutes":45,"slots":[]},
+{"id":90,"name":"Artist","year":0,"kind":"artist","slots":[]}]`
+	var mu sync.Mutex
+	var asked []string
+	var failShows, honour bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		kind := r.URL.Query().Get("kind")
+		mu.Lock()
+		asked = append(asked, kind)
+		fs, h := failShows, honour
+		mu.Unlock()
+		if kind == "show" && fs {
+			http.Error(w, "busy", 503)
+			return
+		}
+		var list []map[string]any
+		var raw []map[string]any
+		json.Unmarshal([]byte(all), &raw)
+		for _, x := range raw {
+			if !h || x["kind"] == kind {
+				list = append(list, x)
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"titles": list})
+	})
+	mux.HandleFunc("/api/v1/titles/50/episodes", func(w http.ResponseWriter, r *http.Request) {
+		f := `{"file":{"State":"present","Role":"main","Size":1000000000,"MediaInfo":{"width":1280,"height":720,"audio_codec":"aac","video_codec":"h264","audio_channels":"2.0","runtime_seconds":2700}}}`
+		io.WriteString(w, `{"episodes":[{"season":1,"episode":1,"name":"One","slots":[`+f+`]}]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient(srv.URL, "tok", "")
+	for _, h := range []bool{true, false} {
+		honour = h
+		snap, err := Fetch(context.Background(), c)
+		if err != nil || snap.Partial || len(snap.Rows) != 1 || len(snap.Shows) != 1 {
+			t.Fatalf("honouring kind=%v: %v, %d movies, %d shows", h, err, len(snap.Rows), len(snap.Shows))
+		}
+	}
+	sort.Strings(asked)
+	if strings.Join(asked, ",") != "movie,movie,show,show" {
+		t.Errorf("each scan asks for movies and for shows: %v", asked)
+	}
+	failShows = true
+	snap, err := Fetch(context.Background(), c)
+	if err != nil || !snap.Partial || len(snap.Rows) != 1 || len(snap.Shows) != 0 {
+		t.Errorf("a failing list of shows leaves a partial scan with the movies: %v, %+v", err, snap)
 	}
 }
