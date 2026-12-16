@@ -561,12 +561,27 @@ func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
 	}
 }
 
-// The loader page is what a page request gets while the library is scanned, and it asks again by itself.
-func TestTheLoaderPageAsksAgain(t *testing.T) {
-	for _, want := range []string{"Reading your library", "location.reload()", "--ha-bg"} {
-		if !strings.Contains(loadingPage, want) {
-			t.Errorf("the loader page lacks %q", want)
+// The loader page says how far the scan is, and asks again by itself.
+func TestTheLoaderPageSaysHowFarTheScanIs(t *testing.T) {
+	page := func(p Progress, d time.Duration, ok bool) string { return string(loaderPage(p, d, ok)) }
+	for _, c := range []struct {
+		name string
+		got  string
+		want []string
+	}{
+		{"asking", page(Progress{Phase: "list"}, 3*time.Second, true), []string{"Asking HolyArrs for your titles", "Running for 3 s", "location.reload()", "--ha-bg"}},
+		{"listing", page(Progress{Phase: "list", Done: 12400}, 9*time.Second, true), []string{"12,400 titles read so far", "Running for 9 s"}},
+		{"details", page(Progress{Phase: "details", Done: 120, Total: 400}, 40*time.Second, true), []string{"Reading the files: 120 of 400", `<progress max="400" value="120"`}},
+		{"waiting", page(Progress{}, 0, false), []string{"The scores appear as soon as the scan is done"}},
+	} {
+		for _, w := range c.want {
+			if !strings.Contains(c.got, w) {
+				t.Errorf("%s: the loader lacks %q", c.name, w)
+			}
 		}
+	}
+	if strings.Contains(page(Progress{Phase: "list", Done: 5}, time.Second, true), "<progress") {
+		t.Error("no bar while the total is not known")
 	}
 }
 
@@ -793,5 +808,30 @@ func TestReplyGivesTheLoaderWhileTheFirstScanRuns(t *testing.T) {
 	}
 	if time.Since(start) > time.Second {
 		t.Errorf("the loader comes quickly: %s", time.Since(start))
+	}
+}
+
+// A scan tells how far it is: the titles read so far, then the requests made out of the total of them.
+func TestAScanReportsItsProgress(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Film","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":50,"name":"Show","year":2015,"kind":"show","runtime_minutes":45,"slots":[]}]}`
+	srv := libraryServer(t, titles, `{"downloads":[]}`, nil)
+	var mu sync.Mutex
+	var got []Progress
+	_, err := fetchWith(context.Background(), NewClient(srv.URL, "tok", ""), func(p Progress) {
+		mu.Lock()
+		got = append(got, p)
+		mu.Unlock()
+	})
+	if err != nil || len(got) < 3 {
+		t.Fatalf("%v, %v", err, got)
+	}
+	if got[0].Phase != "list" {
+		t.Errorf("it starts by reading the list: %v", got[0])
+	}
+	last := got[len(got)-1]
+	if last.Phase != "details" || last.Total != 1 || last.Done != 1 {
+		t.Errorf("it ends with the one show read, of one request in all (the movie's file came with the list): %+v", last)
 	}
 }

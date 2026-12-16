@@ -122,14 +122,32 @@ type apiDownload struct {
 	Size    int64  `json:"size"`
 }
 
+// Progress says how far a scan is, for the loader page: Phase "list" while the titles are read (Done of them so
+// far, the total is not known), "details" while the files of each show are read (Done of Total).
+type Progress struct {
+	Phase       string
+	Done, Total int
+}
+
 // Fetch reads the library through the HolyArrs API and scores every movie.
-func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
+func Fetch(ctx context.Context, c *Client) (*Snapshot, error) { return fetchWith(ctx, c, nil) }
+
+// fetchWith is Fetch that tells report how far it is, now and then.
+func fetchWith(ctx context.Context, c *Client, report func(Progress)) (*Snapshot, error) {
+	if report == nil {
+		report = func(Progress) {}
+	}
+	report(Progress{Phase: "list"})
+	var read atomic.Int32
 	// Movies and shows are asked for apart (kind=): the full list also builds every artist of a music library
 	// and every season, which the scan never reads, and a failure of one list does not lose the other. Each
 	// answer is sorted again by kind here, so a HolyArrs that ignores kind gives the same result.
 	list := func(kind string) ([]apiTitle, error) {
 		var out []apiTitle
 		skipped, err := c.Titles(ctx, "/api/v1/titles?kind="+kind, func(t apiTitle) {
+			if n := read.Add(1); n%250 == 0 {
+				report(Progress{Phase: "list", Done: int(n)})
+			}
 			if t.Kind == kind {
 				out = append(out, t)
 			}
@@ -173,10 +191,14 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		}
 	}
 
-	var failed atomic.Int32
+	var failed, finished atomic.Int32
 	var firstErr atomic.Value
 	var slowest atomic.Int64
+	total := 0 // the requests to come: one a show, and one a movie when the list does not hold the files
 	note := func(start time.Time, err error) {
+		if n := finished.Add(1); n%10 == 0 || int(n) == total {
+			report(Progress{Phase: "details", Done: int(n), Total: total})
+		}
 		if d := int64(time.Since(start)); d > slowest.Load() {
 			slowest.Store(d)
 		}
@@ -207,6 +229,11 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			}
 		}
 	}
+	total = len(shows)
+	if !fromList {
+		total += len(movies)
+	}
+	report(Progress{Phase: "details", Total: total})
 	for i, t := range movies {
 		i, id := i, t.ID
 		if fromList {
@@ -519,6 +546,7 @@ type Cache struct {
 	onScan    func(*Snapshot) // told of every new scan, whoever asked for it
 	scanning  bool            // a scan is running
 	scanStart time.Time       // since when
+	progress  Progress        // how far it is
 	retry     bool            // the last scan did not give a whole picture: the next one should come soon
 }
 
@@ -601,6 +629,16 @@ func (k *Cache) PageWithin(ctx context.Context, quick, patience time.Duration) (
 	return nil, errScanning
 }
 
+// ScanProgress says how far the running scan is and for how long it has run; ok is false when none runs.
+func (k *Cache) ScanProgress() (p Progress, elapsed time.Duration, ok bool) {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	if !k.scanning {
+		return Progress{}, 0, false
+	}
+	return k.progress, time.Since(k.scanStart), true
+}
+
 func (k *Cache) pageAge() time.Duration {
 	k.mu.RLock()
 	took := k.took
@@ -628,9 +666,13 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	}
 	start := time.Now()
 	k.mu.Lock()
-	k.scanning, k.scanStart = true, start
+	k.scanning, k.scanStart, k.progress = true, start, Progress{Phase: "list"}
 	k.mu.Unlock()
-	s, err := Fetch(ctx, k.c)
+	s, err := fetchWith(ctx, k.c, func(p Progress) {
+		k.mu.Lock()
+		k.progress = p
+		k.mu.Unlock()
+	})
 	k.mu.Lock()
 	k.scanning = false
 	k.mu.Unlock()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"sort"
 	"strconv"
@@ -528,26 +529,65 @@ func upperFirst(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
-// loadingPage is what a page request gets while the library is being scanned: a loader that asks again, with
-// the theme HolyArrs hands every page (the --ha-* variables, with a fallback for an older HolyArrs). The address
-// the page was loaded from lasts about ten minutes, so it stops asking a little before that.
-const loadingPage = `<!doctype html>
+// loaderTmpl is the page a request gets while the library is being scanned: a loader that says how far the scan is
+// and asks again, with the theme HolyArrs hands every page (the --ha-* variables, with a fallback for an older
+// HolyArrs). The address the page was loaded from lasts about ten minutes, so it stops asking a little before that.
+var loaderTmpl = template.Must(template.New("loader").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fidelity</title>
 <style>
 html,body{margin:0;height:100%}
 body{display:grid;place-items:center;background:var(--ha-bg,#111);color:var(--ha-text,#eee);font:15px/1.5 var(--ha-font,system-ui,sans-serif)}
-.box{text-align:center;padding:24px;max-width:360px}
+.box{text-align:center;padding:24px;max-width:380px;width:100%;box-sizing:border-box}
 .sp{width:28px;height:28px;margin:0 auto 14px;border:3px solid var(--ha-line-strong,#444);border-top-color:var(--ha-accent,#8ab4ff);border-radius:50%;animation:r 1s linear infinite}
 p{margin:0;color:var(--ha-text-muted,#aaa)}h1{font-size:17px;margin:0 0 6px;font-weight:600}
+progress{width:100%;height:8px;margin:12px 0 4px;accent-color:var(--ha-accent,#8ab4ff)}
+.s{margin-top:4px;font-size:13px}
 @keyframes r{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.sp{animation:none}}
 </style></head><body><div class="box"><div class="sp" aria-hidden="true"></div>
-<h1 id="t">Reading your library…</h1><p id="m">The scores appear as soon as the scan is done.</p></div>
+<h1 id="t">Reading your library…</h1>
+<p id="m">{{.Status}}</p>
+{{if gt .Total 0}}<progress max="{{.Total}}" value="{{.Done}}" aria-label="Scan progress"></progress>{{end}}
+{{if .Elapsed}}<p class="s">{{.Elapsed}}</p>{{end}}
+</div>
 <script>
 var t0=Date.now();
-setTimeout(function again(){
+setTimeout(function(){
 if(Date.now()-t0>8*60*1000){document.getElementById('t').textContent='This is taking long';
 document.getElementById('m').textContent='Leave this page and open it again in a moment.';document.querySelector('.sp').hidden=true;return;}
 location.reload();},1500);
-</script></body></html>`
+</script></body></html>`))
+
+// loaderPage draws the loader for a scan that is at p and has run for elapsed (ok is false when no scan runs).
+func loaderPage(p Progress, elapsed time.Duration, ok bool) []byte {
+	d := struct {
+		Status, Elapsed string
+		Done, Total     int
+	}{Status: "The scores appear as soon as the scan is done.", Done: p.Done, Total: p.Total}
+	if ok {
+		switch {
+		case p.Phase == "details" && p.Total > 0:
+			d.Status = fmt.Sprintf("Reading the files: %s of %s", thousands(p.Done), thousands(p.Total))
+		case p.Done > 0:
+			d.Status = fmt.Sprintf("%s titles read so far", thousands(p.Done))
+		default:
+			d.Status = "Asking HolyArrs for your titles. A big library takes a moment."
+		}
+		d.Elapsed = fmt.Sprintf("Running for %d s", int(elapsed.Seconds()))
+	}
+	var buf bytes.Buffer
+	if err := loaderTmpl.Execute(&buf, d); err != nil {
+		return []byte("Reading your library…")
+	}
+	return buf.Bytes()
+}
+
+// thousands writes n with a comma between the thousands: 12,400.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

@@ -222,7 +222,8 @@ func reply(ctx context.Context, cache *Cache, j job) map[string]any {
 	if j.Op != "file" || want.Path != pageFile {
 		out["data"] = feedAnswer{Status: 404}
 	} else if snap, err := cache.PageWithin(ctx, quickWait, patience); errors.Is(err, errScanning) {
-		out["data"] = feedAnswer{Status: 200, Type: "text/html; charset=utf-8", Body: []byte(loadingPage)}
+		prog, elapsed, running := cache.ScanProgress()
+		out["data"] = feedAnswer{Status: 200, Type: "text/html; charset=utf-8", Body: loaderPage(prog, elapsed, running)}
 	} else if err != nil {
 		log.Printf("could not read the library for the page: %v", err)
 		out["error"] = "could not read the library"
