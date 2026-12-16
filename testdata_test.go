@@ -7,7 +7,7 @@ import (
 
 // demoSnapshot returns a few made-up movies and shows for the tests.
 func demoSnapshot() *Snapshot {
-	mk := func(name string, f File, rel string, est bool) Row { return newRow(name, f, rel, est) }
+	mk := func(name string, f File, rel string, _ bool) Row { return newRow(name, f, rel) }
 	rows := []Row{
 		mk("Sample Drama (2017)", File{Size: 5_800_000_000, Runtime: 6780, Year: 2017, Res: 1080, Video: "hevc", Audio: "ac3", Chans: "5.1"}, "Sample.Drama.2017.VOF.1080p.BluRay.AC3.5.1.x265-GRP", false),
 		mk("Old Classic (1962)", File{Size: 8_000_000_000, Runtime: 9000, Year: 1962, Res: 1080, Video: "h264", Audio: "dts", Chans: "2.0"}, "Old.Classic.1962.1080p.BluRay.DTS.2.0.x264-GRP", false),

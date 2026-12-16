@@ -18,28 +18,27 @@ import (
 
 // Row is one movie of the library with its Fidelity score.
 type Row struct {
-	Film      string  `json:"film"`
-	Year      int     `json:"year"`
-	Note      float64 `json:"note"`
-	Res       int     `json:"res"`
-	Video     string  `json:"video"`
-	Audio     string  `json:"audio"`
-	Chans     string  `json:"chans"`
-	Mbps      float64 `json:"mbps"`
-	GB        float64 `json:"gb"`
-	Release   string  `json:"release"`
-	Estimated bool    `json:"estimated"`          // true when the file is still downloading (score from the release name)
-	ID        int     `json:"id"`                 // the HolyArrs title id, 0 for a made-up movie
-	Limit     Limit   `json:"limit"`              // what holds the score back
-	Episodes  int     `json:"episodes"`           // for a show or a season, how many episode files the score averages; 0 otherwise
-	Children  []Row   `json:"children,omitempty"` // a show's seasons (the episodes are read by the page, when a season opens)
-	Size      int64   `json:"size,omitempty"`     // a movie's or an episode's file size in bytes, with Secs what the page scores it from
-	Secs      float64 `json:"secs,omitempty"`     // and its running time in seconds
-	Points    int     `json:"points,omitempty"`   // for a show or a season, the sum of its episodes' scores out of 100 (each one rounded)
-	FPS       float64 `json:"fps,omitempty"`      // a movie's images a second, with Size and Secs what the page scores it from
-	Depth     int     `json:"depth,omitempty"`    // and its bits a colour
-	Season    int     `json:"season"`             // for a season or an episode, its number (0 for the specials)
-	Runtime   int     `json:"runtime,omitempty"`  // for a show, the minutes an episode runs when the episode itself does not say
+	Film     string  `json:"film"`
+	Year     int     `json:"year"`
+	Note     float64 `json:"note"`
+	Res      int     `json:"res"`
+	Video    string  `json:"video"`
+	Audio    string  `json:"audio"`
+	Chans    string  `json:"chans"`
+	Mbps     float64 `json:"mbps"`
+	GB       float64 `json:"gb"`
+	Release  string  `json:"release"`
+	ID       int     `json:"id"`                 // the HolyArrs title id, 0 for a made-up movie
+	Limit    Limit   `json:"limit"`              // what holds the score back
+	Episodes int     `json:"episodes"`           // for a show or a season, how many episode files the score averages; 0 otherwise
+	Children []Row   `json:"children,omitempty"` // a show's seasons (the episodes are read by the page, when a season opens)
+	Size     int64   `json:"size,omitempty"`     // a movie's or an episode's file size in bytes, with Secs what the page scores it from
+	Secs     float64 `json:"secs,omitempty"`     // and its running time in seconds
+	Points   int     `json:"points,omitempty"`   // for a show or a season, the sum of its episodes' scores out of 100 (each one rounded)
+	FPS      float64 `json:"fps,omitempty"`      // a movie's images a second, with Size and Secs what the page scores it from
+	Depth    int     `json:"depth,omitempty"`    // and its bits a colour
+	Season   int     `json:"season"`             // for a season or an episode, its number (0 for the specials)
+	Runtime  int     `json:"runtime,omitempty"`  // for a show, the minutes an episode runs when the episode itself does not say
 }
 
 // Snapshot is the whole scored library at one moment.
@@ -115,13 +114,6 @@ type apiEpisode struct {
 	Slots   []apiSlot `json:"slots"`
 }
 
-type apiDownload struct {
-	State   string `json:"state"`
-	TitleID int    `json:"title_id"`
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-}
-
 // Progress says how far a scan is, for the loader page: Phase "list" while the titles are read (Done of them so
 // far, the total is not known), "details" while the files of each show are read (Done of Total).
 type Progress struct {
@@ -175,19 +167,6 @@ func fetchWith(ctx context.Context, c *Client, report func(Progress)) (*Snapshot
 		if err != nil {
 			log.Printf("scan: %v", err)
 			listFailed++
-		}
-	}
-
-	// Downloads in progress stand in for the file that is not there yet.
-	active := map[int]apiDownload{}
-	var dv struct {
-		Downloads []apiDownload `json:"downloads"`
-	}
-	if err := c.JSON(ctx, http.MethodGet, "/api/v1/downloads/view", nil, &dv); err == nil {
-		for _, d := range dv.Downloads {
-			if (d.State == "downloading" || d.State == "queued") && d.TitleID != 0 {
-				active[d.TitleID] = d
-			}
 		}
 	}
 
@@ -305,18 +284,13 @@ func fetchWith(ctx context.Context, c *Client, report func(Progress)) (*Snapshot
 			}
 		}
 		if best == nil {
-			// A download in progress stands in for a file that is not there yet, never for one that is.
-			if d, ok := active[t.ID]; ok {
-				res, v, a, ch := ParseRelease(d.Name)
-				r := newRow(label, File{Size: d.Size, Runtime: rt, Year: t.Year, Res: res, Video: v, Audio: a, Chans: ch}, d.Name, true)
-				r.ID = t.ID
-				snap.Rows = append(snap.Rows, r)
-			} else if !unread {
+			// A download is never scored: a movie with no file read yet stays off the page.
+			if !unread {
 				snap.NoFile = append(snap.NoFile, label)
 			}
 			continue
 		}
-		r := newRow(label, fileFromCopy(best, t, rt), best.ReleaseName, false)
+		r := newRow(label, fileFromCopy(best, t, rt), best.ReleaseName)
 		r.ID = t.ID
 		snap.Rows = append(snap.Rows, r)
 	}
@@ -387,7 +361,7 @@ func episodeRows(t apiTitle, eps []apiEpisode) []Row {
 		if p.ep.Name != "" {
 			label += " · " + p.ep.Name
 		}
-		r := newRow(label, file, p.f.ReleaseName, false)
+		r := newRow(label, file, p.f.ReleaseName)
 		r.Year, r.Season = 0, p.ep.Season
 		rows = append(rows, r)
 	}
@@ -524,11 +498,11 @@ func fileFromCopy(f *apiFile, t apiTitle, rt float64) File {
 	return File{Size: f.Size, Runtime: rt, Year: t.Year, Res: res, Video: vc, Audio: ac, Chans: ch, FPS: math.Max(asFloat(m.FPS), 0), Depth: int(math.Max(asFloat(m.Depth), 0))}
 }
 
-func newRow(label string, f File, release string, est bool) Row {
+func newRow(label string, f File, release string) Row {
 	year := f.Year
 	return Row{
 		Film: label, Year: year, Note: f.Note(), Res: f.Res, Video: f.Video, Audio: f.Audio, Chans: f.Chans,
-		Mbps: round1(f.TotalMbps()), GB: round1(float64(f.Size) / 1e9), Release: release, Estimated: est,
+		Mbps: round1(f.TotalMbps()), GB: round1(float64(f.Size) / 1e9), Release: release,
 		Limit: f.Limit(), Size: f.Size, Secs: f.Runtime, FPS: f.FPS, Depth: f.Depth,
 	}
 }
@@ -548,6 +522,8 @@ type Cache struct {
 	scanStart time.Time       // since when
 	progress  Progress        // how far it is
 	retry     bool            // the last scan did not give a whole picture: the next one should come soon
+	lastEnd   time.Time       // when the last scan ended, and with which error: a caller that queued before reuses it
+	lastErr   error
 }
 
 func (k *Cache) setRetry(v bool) {
@@ -664,6 +640,17 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	if s := k.Peek(); s != nil && !force && time.Since(s.At) < maxAge {
 		return s, nil
 	}
+	// A scan that ended while this caller waited is the answer: scanning again would only repeat it, and a failing
+	// scan would be repeated once for each caller in the queue.
+	k.mu.RLock()
+	end, endErr := k.lastEnd, k.lastErr
+	k.mu.RUnlock()
+	if !force && end.After(queued) {
+		if s := k.Peek(); s != nil {
+			return s, nil
+		}
+		return nil, endErr
+	}
 	start := time.Now()
 	k.mu.Lock()
 	k.scanning, k.scanStart, k.progress = true, start, Progress{Phase: "list"}
@@ -675,6 +662,7 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	})
 	k.mu.Lock()
 	k.scanning = false
+	k.lastEnd, k.lastErr = time.Now(), err
 	k.mu.Unlock()
 	if err != nil {
 		log.Printf("scan failed after %s: %v", time.Since(start).Round(time.Millisecond), err)

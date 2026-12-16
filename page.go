@@ -65,7 +65,8 @@ body{background:var(--bg);color:var(--text);font:400 14px/1.4 var(--font);letter
 @media(max-width:1180px){.seg button{padding:0 13px}.seg button span{display:none}}
 .pill.find input{flex:1;width:0;min-width:0}
 .pill:not(.find),.info{flex:none}
-@media(max-width:767px){.bar{flex-wrap:wrap}.pill.find{flex-basis:100%}}
+/* Under 960 px (a phone, or a narrow window) everything stays on one line: the two buttons, the search, then the info and refresh buttons. The filters are left out. */
+@media(max-width:959px){.bar{gap:8px}.pill.find{min-width:0;padding:0 12px}.pill.find .count,.fl{display:none}}
 .pill select{cursor:pointer;padding-right:4px}
 .pill:focus-within{border-color:var(--text-faint)}
 .count{color:var(--text-muted);font-size:13px;white-space:nowrap;background:var(--surface-2);border-radius:var(--r-btn);padding:3px 8px}

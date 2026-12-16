@@ -28,8 +28,7 @@
       "pages.add",
       "pages.home-widget",
       "pages.title-section",
-      "library.read",
-      "downloads.read"
+      "library.read"
     ]
   },
   "settings": [

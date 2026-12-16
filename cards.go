@@ -41,9 +41,6 @@ func clean(s string) string {
 // SectionCard is the card on a movie's page: its score and what holds it back.
 func SectionCard(r Row) Card {
 	sub := fmt.Sprintf("%s · %s · %.1f Mb/s · %s %s", resLabel(r.Res), codecName(r.Video), r.Mbps, strings.ToUpper(r.Audio), r.Chans)
-	if r.Estimated {
-		sub += " · estimated from the release name"
-	}
 	return Card{Title: "Fidelity", Rows: []CardRow{
 		{Value: fmt.Sprint(score100(r.Note)), Text: "/ 100", Sub: clean(sub)},
 		{Text: clean(r.Limit.Head), Sub: clean(r.Limit.Detail)},
@@ -66,15 +63,11 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 // WidgetCard is the Home widget: the library average as one figure drawn like a Home tile, which
 // is also the link to the Fidelity page, and under it the time of the last scan. Every file counts once,
 // a movie as much as an episode, so the figure is the average score of all the files and a long show
-// weighs what its episodes weigh. A movie that is only a download in progress has no file to score, so it is left out.
+// weighs what its episodes weigh.
 func WidgetCard(s *Snapshot) Card {
 	movies, episodes := len(s.Rows), 0
 	movieSum, showSum := 0, 0
 	for _, r := range s.Rows {
-		if r.Estimated {
-			movies-- // scored from a release name, not from a file: it is not in the average
-			continue
-		}
 		movieSum += score100(r.Note)
 	}
 	for _, r := range s.Shows {

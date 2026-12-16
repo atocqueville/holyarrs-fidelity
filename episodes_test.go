@@ -187,7 +187,7 @@ func TestThirtyThousandMoviesKeepThePageSmall(t *testing.T) {
 	for i := 0; i < 30000; i++ {
 		f := File{Size: int64(800_000_000 + rng.Intn(20_000_000_000)), Runtime: 6000, Year: 1950 + rng.Intn(75), Res: []int{720, 1080, 2160}[rng.Intn(3)],
 			Video: []string{"h264", "hevc"}[rng.Intn(2)], Audio: []string{"aac", "ac3", "eac3", "truehd"}[rng.Intn(4)], Chans: "5.1"}
-		snap.Rows = append(snap.Rows, newRow(fmt.Sprintf("A movie with a rather long title number %d (%d)", i, f.Year), f, "Some.Release.Name.1080p.WEB-DL.x264-GRP", false))
+		snap.Rows = append(snap.Rows, newRow(fmt.Sprintf("A movie with a rather long title number %d (%d)", i, f.Year), f, "Some.Release.Name.1080p.WEB-DL.x264-GRP"))
 	}
 	page, err := RenderPage(snap)
 	if err != nil {
@@ -259,7 +259,7 @@ func TestScoreJSMatchesGoForMovies(t *testing.T) {
 	}
 	bad := 0
 	for i, f := range files {
-		w := newRow("", f, "", false)
+		w := newRow("", f, "")
 		g := got[i]
 		if g.Note != w.Note || g.Mbps != w.Mbps || g.GB != w.GB || g.Res != w.Res || g.Limit.Head != w.Limit.Head || g.Limit.Short != w.Limit.Short || g.Limit.Detail != w.Limit.Detail {
 			if bad++; bad <= 5 {
@@ -275,7 +275,7 @@ func TestScoreJSMatchesGoForMovies(t *testing.T) {
 // The Home figure is the average score of every file: a movie counts for one and an episode counts for one, so a
 // show of 200 episodes weighs 200 times a movie, whatever its seasons are.
 func TestTheHomeAverageCountsEveryFileOnce(t *testing.T) {
-	movie := newRow("Movie (2015)", File{Size: 9_000_000_000, Runtime: 7200, Year: 2015, Res: 2160, Video: "hevc", Audio: "eac3", Chans: "5.1"}, "", false)
+	movie := newRow("Movie (2015)", File{Size: 9_000_000_000, Runtime: 7200, Year: 2015, Res: 2160, Video: "hevc", Audio: "eac3", Chans: "5.1"}, "")
 	show := apiTitle{ID: 9, Name: "Show", Year: 2020, Kind: "show", Runtime: 45}
 	var eps []apiEpisode
 	for i := 1; i <= 20; i++ { // two seasons of ten small, poor files and a few fine ones
@@ -445,21 +445,5 @@ func TestTenBitsLiftTheCodec(t *testing.T) {
 		if f.Depth != tc.want {
 			t.Errorf("bit_depth %v read as %v, want %v", tc.d, f.Depth, tc.want)
 		}
-	}
-}
-
-// A movie that is only a download in progress is scored from its release name, and it is not in the Home average.
-func TestTheHomeAverageLeavesOutMoviesThatAreOnlyDownloads(t *testing.T) {
-	good := newRow("Good (2010)", File{Size: 8_000_000_000, Runtime: 6000, Year: 2010, Res: 1080, Video: "hevc", Audio: "eac3", Chans: "5.1"}, "", false)
-	est := newRow("Queued (2020)", File{Size: 0, Runtime: 7200, Year: 2020, Res: 1080, Video: "h264", Audio: "ac3", Chans: "5.1"}, "Queued.2020.1080p-GRP", true)
-	if est.Note >= 3 {
-		t.Fatalf("the queued download scores low, which is why it must not count: %.1f", est.Note)
-	}
-	c := WidgetCard(&Snapshot{Rows: []Row{good, est}})
-	if c.Rows[0].Value != fmt.Sprint(score100(good.Note)) {
-		t.Errorf("the average is the one of the movie that has a file: %s, want %d", c.Rows[0].Value, score100(good.Note))
-	}
-	if c := WidgetCard(&Snapshot{Rows: []Row{est}}); c.Rows[0].Value != "" || !strings.Contains(c.Rows[0].Text, "No file") {
-		t.Errorf("only a download: nothing to average: %+v", c.Rows[0])
 	}
 }

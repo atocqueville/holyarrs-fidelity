@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"strings"
 )
 
@@ -198,59 +197,4 @@ func codecName(v string) string {
 		return "HEVC"
 	}
 	return strings.ToUpper(v)
-}
-
-var (
-	reHevc   = regexp.MustCompile(`X265|HEVC|H\.?265`)
-	reDTSHD  = regexp.MustCompile(`DTS[ .-]?HD|HDMA`)
-	reEAC3   = regexp.MustCompile(`DDP|EAC3|E-AC-3`)
-	reStereo = regexp.MustCompile(`2\.0`)
-)
-
-// ParseRelease reads resolution, codec, audio and channels from a release name.
-func ParseRelease(name string) (res int, video, audio, chans string) {
-	u := strings.ToUpper(name)
-	switch {
-	case strings.Contains(u, "2160"):
-		res = 2160
-	case strings.Contains(u, "1080"):
-		res = 1080
-	case strings.Contains(u, "720"):
-		res = 720
-	case strings.Contains(u, "480"):
-		res = 480
-	default:
-		res = 1080
-	}
-	switch {
-	case reHevc.MatchString(u):
-		video = "hevc"
-	case strings.Contains(u, "AV1"):
-		video = "av1"
-	default:
-		video = "h264"
-	}
-	switch {
-	case strings.Contains(u, "TRUEHD"):
-		audio = "truehd"
-	case reDTSHD.MatchString(u):
-		audio = "dtshd"
-	case reEAC3.MatchString(u):
-		audio = "eac3"
-	case strings.Contains(u, "DTS"):
-		audio = "dts"
-	case strings.Contains(u, "AAC"):
-		audio = "aac"
-	default:
-		audio = "ac3"
-	}
-	switch {
-	case strings.Contains(u, "7.1"):
-		chans = "7.1"
-	case reStereo.MatchString(u):
-		chans = "2.0"
-	default:
-		chans = "5.1"
-	}
-	return
 }

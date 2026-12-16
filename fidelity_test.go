@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -43,17 +44,6 @@ func TestNoteMatchesPython(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%+v: got %.1f, want %.1f", c, got, c.want)
 		}
-	}
-}
-
-func TestParseRelease(t *testing.T) {
-	res, v, a, ch := ParseRelease("Au.Revoir.La.Haut.2017.VOF.1080p.BluRay.AC3.5.1.x265-NOTAG")
-	if res != 1080 || v != "hevc" || a != "ac3" || ch != "5.1" {
-		t.Fatalf("got %d %s %s %s", res, v, a, ch)
-	}
-	res, v, a, ch = ParseRelease("Film.2160p.WEB-DL.DDP5.1.Atmos.TrueHD.7.1.AV1-GRP")
-	if res != 2160 || v != "av1" || a != "truehd" || ch != "7.1" {
-		t.Fatalf("got %d %s %s %s", res, v, a, ch)
 	}
 }
 
@@ -387,7 +377,7 @@ func TestShowRowAveragesItsEpisodes(t *testing.T) {
 		t.Fatal("a show with files gets a row")
 	}
 	note := func(e apiEpisode) float64 {
-		return newRow("", fileFromCopy(e.Slots[0].File, show, 2700), "", false).Note
+		return newRow("", fileFromCopy(e.Slots[0].File, show, 2700), "").Note
 	}
 	near := func(got, want float64) bool { return got > want-0.011 && got < want+0.011 }
 	if want := (note(eps[0]) + note(eps[1]) + note(eps[2]) + note(eps[3])) / 4; !near(r.Note, want) {
@@ -639,9 +629,9 @@ func libraryServer(t *testing.T, titles, downloads string, failShow *bool) *http
 
 const goodFile = `{"State":"present","Role":"main","Size":12000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"eac3","video_codec":"hevc","audio_channels":"5.1","runtime_seconds":6000}}`
 
-// A download in progress stands in for a file that is not there yet, and never for one that is: a movie being
-// upgraded keeps the score of the file it has.
-func TestADownloadNeverReplacesAFileThatIsThere(t *testing.T) {
+// A download is never scored: a movie that is only a download is not on the page, and one that has a file
+// keeps the score of that file.
+func TestADownloadIsNeverScored(t *testing.T) {
 	titles := `{"titles":[
 {"id":1,"name":"Has File","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
 {"id":2,"name":"Only Download","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"state":"wanted"}]}]}`
@@ -651,15 +641,11 @@ func TestADownloadNeverReplacesAFileThatIsThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byID := map[int]Row{}
-	for _, r := range snap.Rows {
-		byID[r.ID] = r
+	if len(snap.Rows) != 1 || snap.Rows[0].ID != 1 || snap.Rows[0].Res != 1080 || snap.Rows[0].GB != 12 {
+		t.Errorf("only the movie that has a file is scored: %+v", snap.Rows)
 	}
-	if r := byID[1]; r.Estimated || r.Res != 1080 || r.Video != "hevc" || r.GB != 12 {
-		t.Errorf("the file the movie has is scored, not the download: %+v", r)
-	}
-	if r := byID[2]; !r.Estimated || r.Res != 1080 {
-		t.Errorf("a movie with only a download is scored from the release name: %+v", r)
+	if len(snap.NoFile) != 1 {
+		t.Errorf("the movie with only a download has no file: %v", snap.NoFile)
 	}
 }
 
@@ -833,5 +819,34 @@ func TestAScanReportsItsProgress(t *testing.T) {
 	last := got[len(got)-1]
 	if last.Phase != "details" || last.Total != 1 || last.Done != 1 {
 		t.Errorf("it ends with the one show read, of one request in all (the movie's file came with the list): %+v", last)
+	}
+}
+
+// Callers queued behind a failing scan take its result instead of each running a scan of their own.
+func TestQueuedCallersShareAFailedScan(t *testing.T) {
+	var scans atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("kind") == "movie" {
+			scans.Add(1)
+		}
+		time.Sleep(150 * time.Millisecond)
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := cache.Page(context.Background()); err == nil {
+				t.Error("no snapshot and a failed scan: want an error")
+			}
+		}()
+		time.Sleep(10 * time.Millisecond)
+	}
+	wg.Wait()
+	if n := scans.Load(); n != 1 {
+		t.Errorf("%d scans for callers that queued behind one, want 1", n)
 	}
 }
