@@ -126,7 +126,7 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 	var tl struct {
 		Titles []apiTitle `json:"titles"`
 	}
-	if err := c.JSON(ctx, http.MethodGet, "/api/v1/titles?limit=1000", nil, &tl); err != nil {
+	if err := c.JSON(ctx, http.MethodGet, "/api/v1/titles", nil, &tl); err != nil {
 		return nil, fmt.Errorf("titles: %w", err)
 	}
 	var movies, shows []apiTitle
