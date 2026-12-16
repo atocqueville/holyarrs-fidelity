@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // demoSnapshot returns a few made-up movies and shows for the tests.
 func demoSnapshot() *Snapshot {
@@ -29,7 +32,7 @@ func demoShows() []Row {
 		var out []apiEpisode
 		for e := 1; e <= count; e++ {
 			f := file(size+int64(e%3)*size/5, w, h, v, a, ch)
-			ep := apiEpisode{Season: n, Episode: e, Name: "Episode " + itoa(e)}
+			ep := apiEpisode{Season: n, Episode: e, Name: "Episode " + strconv.Itoa(e)}
 			ep.Slots = append(ep.Slots, apiSlot{File: &f})
 			out = append(out, ep)
 		}

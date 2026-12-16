@@ -19,7 +19,8 @@ const (
 	pageID       = "fidelity"
 	pageFile     = "fidelity.html"
 	cacheTime    = 10 * time.Minute
-	keepTime     = 6 * time.Hour // between two scans nobody asked for
+	keepTime     = 6 * time.Hour   // between two scans nobody asked for
+	retryTime    = 2 * time.Minute // after a scan that failed or missed titles
 )
 
 // job is what HolyArrs hands out on the pages hook.
@@ -138,7 +139,9 @@ func keepWidget(ctx context.Context, c *Client, cache *Cache, opts Options) {
 			if ctx.Err() == nil {
 				log.Printf("could not read the library: %v", err)
 			}
-			wait = time.Minute
+			wait = retryTime
+		} else if cache.NeedsRetry() {
+			wait = retryTime
 		}
 		select {
 		case <-ctx.Done():

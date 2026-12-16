@@ -94,6 +94,12 @@ var Fidelity = (function () {
       mbps: round1(totalMbps(f)), gb: round1(f.size / 1e9), limit: limit(f) };
   }
 
+  // analysed says HolyArrs has read the file (library.go does the same): a file it has not read is left out.
+  function analysed(f) {
+    var m = f.MediaInfo;
+    return !!m && ((m.width || 0) > 0 || (m.height || 0) > 0 || !!m.video_codec);
+  }
+
   // episodeRows scores the episodes of a show that have a file, from GET /titles/{id}/episodes?files=1.
   // title is {year, runtime (minutes)}. A file that holds several episodes (one file_id on each) gives
   // each its share: the size divided by their number, the running time of one episode.
@@ -103,7 +109,7 @@ var Fidelity = (function () {
       var best = null, id = 0;
       (e.slots || []).forEach(function (sl) {
         var f = sl.file;
-        if (!f || f.State !== 'present' || (f.Role && f.Role !== 'main')) return;
+        if (!f || f.State !== 'present' || (f.Role && f.Role !== 'main') || !analysed(f)) return;
         if (!best || f.Size > best.Size) { best = f; id = sl.file_id || 0; }
       });
       if (!best) return;

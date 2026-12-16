@@ -589,3 +589,117 @@ func TestAScanFromThePageUpdatesHome(t *testing.T) {
 		t.Fatal("Home was not told of the scan")
 	}
 }
+
+// libraryServer serves a small library whose pieces the tests change: the movies' titles and downloads, and
+// whether the request for the episodes of show 50 fails.
+func libraryServer(t *testing.T, titles, downloads string, failShow *bool) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, titles) })
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, downloads) })
+	mux.HandleFunc("/api/v1/titles/50/episodes", func(w http.ResponseWriter, r *http.Request) {
+		if failShow != nil && *failShow {
+			http.Error(w, "busy", 503)
+			return
+		}
+		f := `{"file":{"State":"present","Role":"main","Size":1000000000,"MediaInfo":{"width":1280,"height":720,"audio_codec":"aac","video_codec":"h264","audio_channels":"2.0","runtime_seconds":2700}}}`
+		io.WriteString(w, `{"episodes":[{"season":1,"episode":1,"name":"One","slots":[`+f+`]}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+const goodFile = `{"State":"present","Role":"main","Size":12000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"eac3","video_codec":"hevc","audio_channels":"5.1","runtime_seconds":6000}}`
+
+// A download in progress stands in for a file that is not there yet, and never for one that is: a movie being
+// upgraded keeps the score of the file it has.
+func TestADownloadNeverReplacesAFileThatIsThere(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Has File","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":2,"name":"Only Download","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"state":"wanted"}]}]}`
+	downloads := `{"downloads":[{"state":"queued","title_id":1,"name":"Has.File.2010.480p.x264-GRP","size":0},{"state":"downloading","title_id":2,"name":"Only.Download.2010.1080p.WEB.x265-GRP","size":8000000000}]}`
+	srv := libraryServer(t, titles, downloads, nil)
+	snap, err := Fetch(context.Background(), NewClient(srv.URL, "tok", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[int]Row{}
+	for _, r := range snap.Rows {
+		byID[r.ID] = r
+	}
+	if r := byID[1]; r.Estimated || r.Res != 1080 || r.Video != "hevc" || r.GB != 12 {
+		t.Errorf("the file the movie has is scored, not the download: %+v", r)
+	}
+	if r := byID[2]; !r.Estimated || r.Res != 1080 {
+		t.Errorf("a movie with only a download is scored from the release name: %+v", r)
+	}
+}
+
+// A file HolyArrs has not read yet (no media info, or an empty one) is left out: it would be scored as a 480p file.
+func TestAFileNotReadYetIsLeftOut(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Read","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":2,"name":"Null","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":{"State":"present","Role":"main","Size":5000000000,"MediaInfo":null}}]},
+{"id":3,"name":"Empty","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":{"State":"present","Role":"main","Size":5000000000,"MediaInfo":{}}}]},
+{"id":4,"name":"Nothing","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"state":"wanted"}]}]}`
+	srv := libraryServer(t, titles, `{"downloads":[]}`, nil)
+	snap, err := Fetch(context.Background(), NewClient(srv.URL, "tok", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Rows) != 1 || snap.Rows[0].ID != 1 {
+		t.Errorf("only the file that was read is scored: %+v", snap.Rows)
+	}
+	if len(snap.NoFile) != 1 || snap.NoFile[0] != "Nothing (2010)" {
+		t.Errorf("a file not read yet is not a movie without a file: %v", snap.NoFile)
+	}
+	eps := []apiEpisode{{Season: 1, Episode: 1, Slots: []apiSlot{{File: &apiFile{State: "present", Size: 1e9}}}}}
+	if rows := episodeRows(apiTitle{Year: 2010}, eps); len(rows) != 0 {
+		t.Errorf("an episode whose file was not read is left out: %+v", rows)
+	}
+}
+
+// A scan that missed titles (a request failed) does not replace a whole one: the scores and the Home card stay
+// as they were, and the next scan comes soon.
+func TestAPartialScanDoesNotReplaceAWholeOne(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Film","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":50,"name":"Show","year":2015,"kind":"show","runtime_minutes":45,"slots":[]}]}`
+	fail := false
+	srv := libraryServer(t, titles, `{"downloads":[]}`, &fail)
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	told := make(chan *Snapshot, 4)
+	cache.OnScan(func(s *Snapshot) { told <- s })
+	ctx := context.Background()
+
+	whole, err := cache.refresh(ctx, true, time.Minute)
+	if err != nil || whole.Partial || len(whole.Shows) != 1 || cache.NeedsRetry() {
+		t.Fatalf("a whole scan: %v, partial=%v, shows=%d, retry=%v", err, whole != nil && whole.Partial, len(whole.Shows), cache.NeedsRetry())
+	}
+	<-told
+	fail = true
+	got, err := cache.refresh(ctx, true, time.Minute)
+	if err != nil || got != whole {
+		t.Fatalf("the whole scan stays: %v, same=%v", err, got == whole)
+	}
+	if !cache.NeedsRetry() {
+		t.Error("the next scan should come soon")
+	}
+	select {
+	case <-told:
+		t.Error("Home is not told of a scan that missed titles")
+	case <-time.After(100 * time.Millisecond):
+	}
+	fail = false
+	again, err := cache.refresh(ctx, true, time.Minute)
+	if err != nil || again == whole || again.Partial || cache.NeedsRetry() || len(again.Shows) != 1 {
+		t.Errorf("the next whole scan is kept: %v, partial=%v, retry=%v", err, again != nil && again.Partial, cache.NeedsRetry())
+	}
+	// With nothing whole to keep, a partial scan is better than none, and the retry is due.
+	fail = true
+	first := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	if s, err := first.refresh(ctx, true, time.Minute); err != nil || !s.Partial || !first.NeedsRetry() || len(s.Rows) != 1 {
+		t.Errorf("a first scan that is partial is shown: %v, %+v", err, s)
+	}
+}

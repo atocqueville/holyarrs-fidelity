@@ -47,6 +47,8 @@ type Snapshot struct {
 	Rows   []Row     `json:"rows"`    // movies, lowest score first
 	Shows  []Row     `json:"shows"`   // TV shows, one row each, lowest score first
 	NoFile []string  `json:"no_file"` // movies in the library with no file yet
+	// Partial says some titles could not be read in this scan, so their files are missing from it.
+	Partial bool `json:"partial,omitempty"`
 }
 
 type apiTitle struct {
@@ -88,6 +90,13 @@ type apiFile struct {
 	Size        int64     `json:"Size"`
 	ReleaseName string    `json:"ReleaseName"`
 	MediaInfo   *apiMedia `json:"MediaInfo"`
+}
+
+// analysed says HolyArrs has read the file: it knows its size in pixels or its video codec. A file it has not
+// read yet (media info missing, null or empty) would be scored as a 480p file, so it is left out until it is read.
+func (f *apiFile) analysed() bool {
+	m := f.MediaInfo
+	return m != nil && (m.Width > 0 || m.Height > 0 || m.VCodec != "")
 }
 
 // apiSlot is one version of an episode. Episodes that share one file (S01E01E02) share its file_id.
@@ -225,24 +234,22 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 		return nil, err
 	}
 
-	snap := &Snapshot{At: time.Now().UTC()}
+	snap := &Snapshot{At: time.Now().UTC(), Partial: failed.Load() > 0}
 	for i, t := range movies {
 		rt := float64(t.Runtime) * 60
 		if t.Runtime == 0 {
 			rt = 120 * 60
 		}
 		label := fmt.Sprintf("%s (%d)", t.Name, t.Year)
-		if d, ok := active[t.ID]; ok {
-			res, v, a, ch := ParseRelease(d.Name)
-			r := newRow(label, File{Size: d.Size, Runtime: rt, Year: t.Year, Res: res, Video: v, Audio: a, Chans: ch}, d.Name, true)
-			r.ID = t.ID
-			snap.Rows = append(snap.Rows, r)
-			continue
-		}
 		var best *apiFile
+		unread := false
 		for j := range files[i] {
 			f := &files[i][j]
 			if f.State != "present" || (f.Role != "" && f.Role != "main") {
+				continue
+			}
+			if !f.analysed() {
+				unread = true
 				continue
 			}
 			if best == nil || f.Size > best.Size {
@@ -250,7 +257,15 @@ func Fetch(ctx context.Context, c *Client) (*Snapshot, error) {
 			}
 		}
 		if best == nil {
-			snap.NoFile = append(snap.NoFile, label)
+			// A download in progress stands in for a file that is not there yet, never for one that is.
+			if d, ok := active[t.ID]; ok {
+				res, v, a, ch := ParseRelease(d.Name)
+				r := newRow(label, File{Size: d.Size, Runtime: rt, Year: t.Year, Res: res, Video: v, Audio: a, Chans: ch}, d.Name, true)
+				r.ID = t.ID
+				snap.Rows = append(snap.Rows, r)
+			} else if !unread {
+				snap.NoFile = append(snap.NoFile, label)
+			}
 			continue
 		}
 		r := newRow(label, fileFromCopy(best, t, rt), best.ReleaseName, false)
@@ -286,7 +301,7 @@ func episodeRows(t apiTitle, eps []apiEpisode) []Row {
 		var id int64
 		for _, sl := range e.Slots {
 			f := sl.File
-			if f == nil || f.State != "present" || (f.Role != "" && f.Role != "main") {
+			if f == nil || f.State != "present" || (f.Role != "" && f.Role != "main") || !f.analysed() {
 				continue
 			}
 			if best == nil || f.Size > best.Size {
@@ -386,7 +401,7 @@ func aggregate(label string, eps []Row) Row {
 	lim := mostCommon(eps, func(e Row) string { return e.Limit.Short })
 	r := Row{
 		Film: label, Note: round2(note / n),
-		Res:   atoi(mostCommon(eps, func(e Row) string { return itoa(e.Res) })),
+		Res:   atoi(mostCommon(eps, func(e Row) string { return strconv.Itoa(e.Res) })),
 		Video: mostCommon(eps, func(e Row) string { return e.Video }),
 		Audio: mostCommon(eps, func(e Row) string { return e.Audio }),
 		Chans: mostCommon(eps, func(e Row) string { return e.Chans }),
@@ -481,6 +496,20 @@ type Cache struct {
 	ttl    time.Duration
 	took   time.Duration   // how long the last scan took
 	onScan func(*Snapshot) // told of every new scan, whoever asked for it
+	retry  bool            // the last scan did not give a whole picture: the next one should come soon
+}
+
+func (k *Cache) setRetry(v bool) {
+	k.mu.Lock()
+	k.retry = v
+	k.mu.Unlock()
+}
+
+// NeedsRetry says the last scan did not give a whole picture, so the next one should not wait long.
+func (k *Cache) NeedsRetry() bool {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.retry
 }
 
 // OnScan sets what runs after each scan: the Home card follows a scan started from the page too.
@@ -573,16 +602,26 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	if err != nil {
 		log.Printf("scan failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 		if old := k.Peek(); old != nil {
+			k.setRetry(true)
 			return old, nil // keep showing the last good one
 		}
 		return nil, err
 	}
+	if s.Partial {
+		// A scan that missed titles never replaces a whole one: the figures would drop for nothing.
+		if old := k.Peek(); old != nil && !old.Partial {
+			log.Printf("scan incomplete: keeping the scores from %s", old.At.Format(time.RFC3339))
+			k.setRetry(true)
+			return old, nil
+		}
+	}
 	k.mu.Lock()
 	k.snap = s
+	k.retry = s.Partial
 	k.took = time.Since(start)
 	notify := k.onScan
 	k.mu.Unlock()
-	if notify != nil {
+	if notify != nil && !s.Partial {
 		go notify(s)
 	}
 	if k.took > 5*time.Second {

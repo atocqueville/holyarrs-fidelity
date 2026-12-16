@@ -24,7 +24,7 @@ type CardRow struct {
 }
 
 const (
-	pagePath = "/plugins/" + pageID + "/" + pageID
+	pagePath = "/add-ons/" + pageID + "/" + pageID
 )
 
 func score100(note float64) int { return int(math.Round(note * 10)) }

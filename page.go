@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"html/template"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -460,28 +461,14 @@ func yearSuffix(r Row) string {
 	if r.Year == 0 {
 		return ""
 	}
-	return " (" + itoa(r.Year) + ")"
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [12]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
+	return " (" + strconv.Itoa(r.Year) + ")"
 }
 
 func resLabel(res int) string {
 	if res >= 2160 {
 		return "4K"
 	}
-	return itoa(res) + "p"
+	return strconv.Itoa(res) + "p"
 }
 
 // opt is one choice of a filter: what the rows carry, how it reads and how many movies have it.
@@ -511,7 +498,7 @@ func options(rows []pageRow) (res, video, audio []opt) {
 		}
 		return out
 	}
-	res = count(func(r pageRow) (string, string) { return itoa(r.Res), r.ResLabel })
+	res = count(func(r pageRow) (string, string) { return strconv.Itoa(r.Res), r.ResLabel })
 	sort.SliceStable(res, func(a, b int) bool { return atoi(res[a].Value) > atoi(res[b].Value) })
 	byCount := func(o []opt) {
 		sort.SliceStable(o, func(a, b int) bool {
@@ -529,10 +516,7 @@ func options(rows []pageRow) (res, video, audio []opt) {
 }
 
 func atoi(s string) int {
-	n := 0
-	for _, c := range s {
-		n = n*10 + int(c-'0')
-	}
+	n, _ := strconv.Atoi(s)
 	return n
 }
 
