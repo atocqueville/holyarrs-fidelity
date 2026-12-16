@@ -66,11 +66,15 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 // WidgetCard is the Home widget: the library average as one figure drawn like a Home tile, which
 // is also the link to the Fidelity page, and under it the time of the last scan. Every file counts once,
 // a movie as much as an episode, so the figure is the average score of all the files and a long show
-// weighs what its episodes weigh.
+// weighs what its episodes weigh. A movie that is only a download in progress has no file to score, so it is left out.
 func WidgetCard(s *Snapshot) Card {
 	movies, episodes := len(s.Rows), 0
 	movieSum, showSum := 0, 0
 	for _, r := range s.Rows {
+		if r.Estimated {
+			movies-- // scored from a release name, not from a file: it is not in the average
+			continue
+		}
 		movieSum += score100(r.Note)
 	}
 	for _, r := range s.Shows {

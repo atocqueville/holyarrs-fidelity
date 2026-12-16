@@ -447,3 +447,19 @@ func TestTenBitsLiftTheCodec(t *testing.T) {
 		}
 	}
 }
+
+// A movie that is only a download in progress is scored from its release name, and it is not in the Home average.
+func TestTheHomeAverageLeavesOutMoviesThatAreOnlyDownloads(t *testing.T) {
+	good := newRow("Good (2010)", File{Size: 8_000_000_000, Runtime: 6000, Year: 2010, Res: 1080, Video: "hevc", Audio: "eac3", Chans: "5.1"}, "", false)
+	est := newRow("Queued (2020)", File{Size: 0, Runtime: 7200, Year: 2020, Res: 1080, Video: "h264", Audio: "ac3", Chans: "5.1"}, "Queued.2020.1080p-GRP", true)
+	if est.Note >= 3 {
+		t.Fatalf("the queued download scores low, which is why it must not count: %.1f", est.Note)
+	}
+	c := WidgetCard(&Snapshot{Rows: []Row{good, est}})
+	if c.Rows[0].Value != fmt.Sprint(score100(good.Note)) {
+		t.Errorf("the average is the one of the movie that has a file: %s, want %d", c.Rows[0].Value, score100(good.Note))
+	}
+	if c := WidgetCard(&Snapshot{Rows: []Row{est}}); c.Rows[0].Value != "" || !strings.Contains(c.Rows[0].Text, "No file") {
+		t.Errorf("only a download: nothing to average: %+v", c.Rows[0])
+	}
+}
