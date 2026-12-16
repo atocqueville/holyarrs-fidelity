@@ -3,18 +3,23 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// Golden values computed with the original Python scoring script (barème v3).
+// Golden values computed with the original Python scoring script (barème v3). Barème v4 lowered the 4K
+// reference bitrate from 9 to 5.5 Mbit/s: the 4K case below is the v3 value recomputed with it (it was 6.7).
 func TestNoteMatchesPython(t *testing.T) {
 	cases := []struct {
 		size             int64
@@ -26,7 +31,7 @@ func TestNoteMatchesPython(t *testing.T) {
 		{5800000000, 6780, 2017, 1080, "hevc", "ac3", "5.1", 9.1},
 		{26300000000, 6780, 2017, 1080, "h264", "truehd", "7.1", 9.6},
 		{2400000000, 6780, 2017, 1080, "hevc", "eac3", "5.1", 6.7},
-		{3700000000, 6000, 1960, 2160, "hevc", "flac", "1.0", 6.7},
+		{3700000000, 6000, 1960, 2160, "hevc", "flac", "1.0", 8.0},
 		{1700000000, 7200, 2023, 1080, "h264", "aac", "5.1", 4.2},
 		{9720000000, 12000, 2019, 1080, "hevc", "eac3", "5.1", 9.1},
 		{8000000000, 9000, 1962, 1080, "h264", "dts", "2.0", 9.0},
@@ -35,21 +40,10 @@ func TestNoteMatchesPython(t *testing.T) {
 		{4000000000, 7000, 2010, 1080, "av1", "opus", "5.1", 8.8},
 	}
 	for _, c := range cases {
-		got := File{c.size, c.rt, c.year, c.res, c.video, c.audio, c.ch}.Note()
+		got := File{Size: c.size, Runtime: c.rt, Year: c.year, Res: c.res, Video: c.video, Audio: c.audio, Chans: c.ch}.Note()
 		if got != c.want {
 			t.Errorf("%+v: got %.1f, want %.1f", c, got, c.want)
 		}
-	}
-}
-
-func TestParseRelease(t *testing.T) {
-	res, v, a, ch := ParseRelease("Au.Revoir.La.Haut.2017.VOF.1080p.BluRay.AC3.5.1.x265-NOTAG")
-	if res != 1080 || v != "hevc" || a != "ac3" || ch != "5.1" {
-		t.Fatalf("got %d %s %s %s", res, v, a, ch)
-	}
-	res, v, a, ch = ParseRelease("Film.2160p.WEB-DL.DDP5.1.Atmos.TrueHD.7.1.AV1-GRP")
-	if res != 2160 || v != "av1" || a != "truehd" || ch != "7.1" {
-		t.Fatalf("got %d %s %s %s", res, v, a, ch)
 	}
 }
 
@@ -137,6 +131,9 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 	if !strings.Contains(string(declared), `"file":"fidelity.html"`) {
 		t.Errorf("page not declared: %s", declared)
 	}
+	if !strings.Contains(string(declared), `"sidebar":{"section":"library"}`) {
+		t.Errorf("the page suggests last in the Library section, under Statistics: %s", declared)
+	}
 	var out struct {
 		Job  string `json:"job"`
 		Data struct {
@@ -148,7 +145,7 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 		t.Fatalf("bad answer %s (%v)", answered, err)
 	}
 	body := string(out.Data.Body)
-	if !strings.Contains(body, `["Old Film",1962,6000000000,6000,1080,"h264","ac3","2.0"]`) || strings.Contains(body, "Odd Thing") {
+	if !strings.Contains(body, `["Old Film",1962,6000000000,6000,1080,"h264","ac3","2.0",1,0,0]`) || strings.Contains(body, "Odd Thing") {
 		t.Errorf("page body wrong: movie missing or another kind included")
 	}
 	if !strings.Contains(body, `"n":"Some Show","y":2020,"id":3`) {
@@ -158,22 +155,22 @@ func TestServeAgainstFakeHolyArrs(t *testing.T) {
 
 func TestLimitPicksTheBiggestLever(t *testing.T) {
 	// A starved 1080p H.264 file with AC3: the bitrate is the problem, and the card says so.
-	low := File{1_700_000_000, 7200, 2023, 1080, "h264", "ac3", "5.1"}
+	low := File{Size: 1_700_000_000, Runtime: 7200, Year: 2023, Res: 1080, Video: "h264", Audio: "ac3", Chans: "5.1"}
 	if l := low.Limit(); l.Short != "low bitrate" || !strings.Contains(l.Detail, "Mb/s") {
 		t.Errorf("starved file: %+v", l)
 	}
 	// Plenty of bitrate but a lossy mono-ish track: audio is the weak spot.
-	aud := File{26_300_000_000, 6780, 2017, 1080, "h264", "aac", "2.0"}
+	aud := File{Size: 26_300_000_000, Runtime: 6780, Year: 2017, Res: 1080, Video: "h264", Audio: "aac", Chans: "2.0"}
 	if l := aud.Limit(); l.Short != "audio" {
 		t.Errorf("audio file: %+v", l)
 	}
 	// A 1080p remux with lossless sound is stopped only by the resolution.
-	cap := File{30_000_000_000, 7200, 2020, 1080, "h264", "truehd", "7.1"}
+	cap := File{Size: 30_000_000_000, Runtime: 7200, Year: 2020, Res: 1080, Video: "h264", Audio: "truehd", Chans: "7.1"}
 	if l := cap.Limit(); l.Short != "resolution cap" {
 		t.Errorf("1080p remux: %+v", l)
 	}
 	// A 4K remux has nothing to gain.
-	top := File{60_000_000_000, 10000, 2023, 2160, "hevc", "truehd", "7.1"}
+	top := File{Size: 60_000_000_000, Runtime: 10000, Year: 2023, Res: 2160, Video: "hevc", Audio: "truehd", Chans: "7.1"}
 	if l := top.Limit(); l.Short != "no weak spot" {
 		t.Errorf("4K remux: %+v", l)
 	}
@@ -345,8 +342,8 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.MinApp != "1.3.28" {
-		t.Errorf("min_app_version should be 1.3.28 (plugin pages fill the window), got %q", m.MinApp)
+	if m.MinApp != "1.4.0" {
+		t.Errorf("min_app_version should be 1.4.0 (a page opens a library page and suggests its place in the sidebar), got %q", m.MinApp)
 	}
 	if n := len([]rune(m.WhatsNew)); n > 300 { // the catalog check refuses a longer one
 		t.Errorf("whats_new is %d characters, the most is 300", n)
@@ -380,7 +377,7 @@ func TestShowRowAveragesItsEpisodes(t *testing.T) {
 		t.Fatal("a show with files gets a row")
 	}
 	note := func(e apiEpisode) float64 {
-		return newRow("", fileFromCopy(e.Slots[0].File, show, 2700), "", false).Note
+		return newRow("", fileFromCopy(e.Slots[0].File, show, 2700), "").Note
 	}
 	near := func(got, want float64) bool { return got > want-0.011 && got < want+0.011 }
 	if want := (note(eps[0]) + note(eps[1]) + note(eps[2]) + note(eps[3])) / 4; !near(r.Note, want) {
@@ -412,7 +409,7 @@ func TestPageHasTheSelectorAndBothKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(b)
-	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `"n":"Season 2"`, `"s":2`, `placeholder="Search"`, "Fidelity.episodeRows", `id="data"`} {
+	for _, want := range []string{`data-k="movie" aria-pressed="true"`, `data-k="show" aria-pressed="false"`, `class="card" data-kind="movie"`, `class="card" data-kind="show" hidden`, `class="fl" data-kind="show" hidden`, "Sample Series", "Episodes", `"n":"Season 2"`, `"s":2`, `placeholder="Search"`, "Fidelity.episodeRows", `id="data"`, "open:'/library/'+id", "data-to", `id="again"`, "Scores updated"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("page is missing %q", want)
 		}
@@ -433,4 +430,465 @@ func fmtRows(c Card) string {
 		sb.WriteString(r.Value + r.Text + r.Sub)
 	}
 	return sb.String()
+}
+
+// The Refresh button reloads the page, and the plugin can only tell that a person asked again by the request itself.
+// So a page view scans again when the last scan is older than 15 minutes, where the Home card's cache time is
+// ten minutes; a view just after a scan shows it as it is.
+func TestOpeningThePageAgainScansAgainAfterFifteenMinutes(t *testing.T) {
+	var scans int
+	var mu sync.Mutex
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("kind") == "movie" { // a scan asks for the movies and for the shows
+			mu.Lock()
+			scans++
+			mu.Unlock()
+		}
+		io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100}]}`)
+	})
+	mux.HandleFunc("/api/v1/titles/1/copies", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"files":[{"State":"present","Role":"main","Size":6000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"ac3","video_codec":"h264","audio_channels":"2.0","runtime_seconds":6000}}]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient(srv.URL, "tok", "")
+	cache := NewCache(c, 10*time.Minute)
+	ctx := context.Background()
+	count := func() int { mu.Lock(); defer mu.Unlock(); return scans }
+
+	if _, err := cache.Page(ctx); err != nil || count() != 1 {
+		t.Fatalf("the first view scans once: %v, %d scans", err, count())
+	}
+	if _, err := cache.Page(ctx); err != nil || count() != 1 {
+		t.Errorf("a view right after a scan shows it as it is: %d scans", count())
+	}
+	age := func(d time.Duration) { cache.mu.Lock(); cache.snap.At = time.Now().Add(-d); cache.mu.Unlock() }
+	age(14 * time.Minute)
+	if _, err := cache.Page(ctx); err != nil || count() != 1 {
+		t.Errorf("a view 14 minutes after a scan shows it as it is: %d scans", count())
+	}
+	age(16 * time.Minute)
+	if _, err := cache.Page(ctx); err != nil || count() != 2 {
+		t.Errorf("a view 16 minutes after a scan scans again: %d scans", count())
+	}
+}
+
+// HolyArrs waits 10 seconds for a page file and then drops the request (the plugin's late answer gets a 404).
+// So a page view whose scan is slow is told so after a moment, and the scan carries on on its own, whatever the age of the old scores.
+func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
+	var mu sync.Mutex
+	slow := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		s := slow
+		mu.Unlock()
+		if s {
+			time.Sleep(600 * time.Millisecond)
+		}
+		io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100}]}`)
+	})
+	mux.HandleFunc("/api/v1/titles/1/copies", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"files":[]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), 10*time.Minute)
+	ctx := context.Background()
+	// Nothing to show yet and a scan that is not quick: the loader, and the scan goes on.
+	mu.Lock()
+	slow = true
+	mu.Unlock()
+	start := time.Now()
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond); !errors.Is(err, errScanning) || time.Since(start) > 400*time.Millisecond {
+		t.Fatalf("the first view is told the library is being scanned, quickly: %v, %s", err, time.Since(start))
+	}
+	time.Sleep(900 * time.Millisecond)
+	first := cache.Peek()
+	if first == nil {
+		t.Fatal("the scan carries on after the answer")
+	}
+	// Old scores and a scan that is slow: still the loader, however long the scan has run.
+	age := func(d time.Duration) { cache.mu.Lock(); cache.snap.At = time.Now().Add(-d); cache.mu.Unlock() }
+	age(time.Hour)
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond); !errors.Is(err, errScanning) {
+		t.Fatalf("a scan that has just begun is waited for: %v", err)
+	}
+	time.Sleep(900 * time.Millisecond)
+	age(time.Hour)
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond); !errors.Is(err, errScanning) {
+		t.Fatalf("old scores are not shown while a scan runs: %v", err)
+	}
+	time.Sleep(900 * time.Millisecond)
+	// A quick scan is just waited for.
+	mu.Lock()
+	slow = false
+	mu.Unlock()
+	time.Sleep(700 * time.Millisecond)
+	age(time.Hour)
+	if s, err := cache.PageWithin(ctx, time.Second); err != nil || s == nil || time.Since(s.At) > 10*time.Second {
+		t.Errorf("a quick scan gives fresh scores: %v", err)
+	}
+}
+
+// The loader page says how far the scan is, and asks again by itself.
+func TestTheLoaderPageSaysHowFarTheScanIs(t *testing.T) {
+	page := func(p Progress, d time.Duration, ok bool) string { return string(loaderPage(p, d, ok)) }
+	for _, c := range []struct {
+		name string
+		got  string
+		want []string
+	}{
+		{"asking", page(Progress{Phase: "list"}, 3*time.Second, true), []string{"Asking HolyArrs for your titles", "Running for 3 s", "location.reload()", "--ha-bg"}},
+		{"listing", page(Progress{Phase: "list", Done: 12400}, 9*time.Second, true), []string{"12,400 titles read so far", "Running for 9 s"}},
+		{"details", page(Progress{Phase: "details", Done: 120, Total: 400}, 40*time.Second, true), []string{"Reading the files: 120 of 400", `<progress max="400" value="120"`}},
+		{"waiting", page(Progress{}, 0, false), []string{"The scores appear as soon as the scan is done"}},
+	} {
+		for _, w := range c.want {
+			if !strings.Contains(c.got, w) {
+				t.Errorf("%s: the loader lacks %q", c.name, w)
+			}
+		}
+	}
+	if strings.Contains(page(Progress{Phase: "list", Done: 5}, time.Second, true), "<progress") {
+		t.Error("no bar while the total is not known")
+	}
+}
+
+// The titles are read as they arrive: a list far over 64 MB is no problem, a title with a field of the wrong type
+// is skipped and counted, and other keys of the answer are passed over.
+func TestTitlesAreReadAsTheyArrive(t *testing.T) {
+	pad := strings.Repeat("x", 1000)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/big", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"count":3,"titles":[`)
+		for i := 1; i <= 70000; i++ { // about 70 MB
+			if i > 1 {
+				io.WriteString(w, ",")
+			}
+			fmt.Fprintf(w, `{"id":%d,"name":"Film %d","year":2010,"kind":"movie","overview":"%s"}`, i, i, pad)
+			if i == 5 {
+				io.WriteString(w, `,{"id":"oops","name":"Bad","year":"nineteen","kind":"movie"}`)
+			}
+		}
+		io.WriteString(w, `],"after":{"x":1}}`)
+	})
+	mux.HandleFunc("/down", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 503) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient(srv.URL, "tok", "")
+	n, last := 0, 0
+	skipped, err := c.Titles(context.Background(), "/big", func(t apiTitle) { n++; last = t.ID })
+	if err != nil || n != 70000 || last != 70000 || skipped != 1 {
+		t.Errorf("70,000 titles, one skipped: %v, read %d, last %d, skipped %d", err, n, last, skipped)
+	}
+	if _, err := c.Titles(context.Background(), "/down", func(apiTitle) {}); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("an error status is an error: %v", err)
+	}
+}
+
+// libraryServer serves a small library whose pieces the tests change: the movies' titles and downloads, and
+// whether the request for the episodes of show 50 fails.
+func libraryServer(t *testing.T, titles, downloads string, failShow *bool) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, titles) })
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, downloads) })
+	mux.HandleFunc("/api/v1/titles/50/episodes", func(w http.ResponseWriter, r *http.Request) {
+		if failShow != nil && *failShow {
+			http.Error(w, "busy", 503)
+			return
+		}
+		f := `{"file":{"State":"present","Role":"main","Size":1000000000,"MediaInfo":{"width":1280,"height":720,"audio_codec":"aac","video_codec":"h264","audio_channels":"2.0","runtime_seconds":2700}}}`
+		io.WriteString(w, `{"episodes":[{"season":1,"episode":1,"name":"One","slots":[`+f+`]}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+const goodFile = `{"State":"present","Role":"main","Size":12000000000,"MediaInfo":{"width":1920,"height":1080,"audio_codec":"eac3","video_codec":"hevc","audio_channels":"5.1","runtime_seconds":6000}}`
+
+// A download is never scored: a movie that is only a download is not on the page, and one that has a file
+// keeps the score of that file.
+func TestADownloadIsNeverScored(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Has File","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":2,"name":"Only Download","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"state":"wanted"}]}]}`
+	downloads := `{"downloads":[{"state":"queued","title_id":1,"name":"Has.File.2010.480p.x264-GRP","size":0},{"state":"downloading","title_id":2,"name":"Only.Download.2010.1080p.WEB.x265-GRP","size":8000000000}]}`
+	srv := libraryServer(t, titles, downloads, nil)
+	snap, err := Fetch(context.Background(), NewClient(srv.URL, "tok", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Rows) != 1 || snap.Rows[0].ID != 1 || snap.Rows[0].Res != 1080 || snap.Rows[0].GB != 12 {
+		t.Errorf("only the movie that has a file is scored: %+v", snap.Rows)
+	}
+	if len(snap.NoFile) != 1 {
+		t.Errorf("the movie with only a download has no file: %v", snap.NoFile)
+	}
+}
+
+// A file HolyArrs has not read yet (no media info, or an empty one) is left out: it would be scored as a 480p file.
+func TestAFileNotReadYetIsLeftOut(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Read","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":2,"name":"Null","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":{"State":"present","Role":"main","Size":5000000000,"MediaInfo":null}}]},
+{"id":3,"name":"Empty","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":{"State":"present","Role":"main","Size":5000000000,"MediaInfo":{}}}]},
+{"id":4,"name":"Nothing","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"state":"wanted"}]}]}`
+	srv := libraryServer(t, titles, `{"downloads":[]}`, nil)
+	snap, err := Fetch(context.Background(), NewClient(srv.URL, "tok", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Rows) != 1 || snap.Rows[0].ID != 1 {
+		t.Errorf("only the file that was read is scored: %+v", snap.Rows)
+	}
+	if len(snap.NoFile) != 1 || snap.NoFile[0] != "Nothing (2010)" {
+		t.Errorf("a file not read yet is not a movie without a file: %v", snap.NoFile)
+	}
+	eps := []apiEpisode{{Season: 1, Episode: 1, Slots: []apiSlot{{File: &apiFile{State: "present", Size: 1e9}}}}}
+	if rows := episodeRows(apiTitle{Year: 2010}, eps); len(rows) != 0 {
+		t.Errorf("an episode whose file was not read is left out: %+v", rows)
+	}
+}
+
+// A scan that missed titles (a request failed) does not replace a whole one: the scores and the Home card stay
+// as they were, and the next scan comes soon.
+func TestAPartialScanDoesNotReplaceAWholeOne(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Film","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":50,"name":"Show","year":2015,"kind":"show","runtime_minutes":45,"slots":[]}]}`
+	fail := false
+	srv := libraryServer(t, titles, `{"downloads":[]}`, &fail)
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	told := make(chan *Snapshot, 4)
+	cache.OnScan(func(s *Snapshot) { told <- s })
+	ctx := context.Background()
+
+	whole, err := cache.refresh(ctx, true, time.Minute)
+	if err != nil || whole.Partial || len(whole.Shows) != 1 || cache.NeedsRetry() {
+		t.Fatalf("a whole scan: %v, partial=%v, shows=%d, retry=%v", err, whole != nil && whole.Partial, len(whole.Shows), cache.NeedsRetry())
+	}
+	<-told
+	fail = true
+	got, err := cache.refresh(ctx, true, time.Minute)
+	if err != nil || got != whole {
+		t.Fatalf("the whole scan stays: %v, same=%v", err, got == whole)
+	}
+	if !cache.NeedsRetry() {
+		t.Error("the next scan should come soon")
+	}
+	select {
+	case <-told:
+		t.Error("Home is not told of a scan that missed titles")
+	case <-time.After(100 * time.Millisecond):
+	}
+	fail = false
+	again, err := cache.refresh(ctx, true, time.Minute)
+	if err != nil || again == whole || again.Partial || cache.NeedsRetry() || len(again.Shows) != 1 {
+		t.Errorf("the next whole scan is kept: %v, partial=%v, retry=%v", err, again != nil && again.Partial, cache.NeedsRetry())
+	}
+	// With nothing whole to keep, a partial scan is better than none, and the retry is due.
+	fail = true
+	first := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	if s, err := first.refresh(ctx, true, time.Minute); err != nil || !s.Partial || !first.NeedsRetry() || len(s.Rows) != 1 {
+		t.Errorf("a first scan that is partial is shown: %v, %+v", err, s)
+	}
+}
+
+// A scan asks for the movies and for the shows apart, never for the artists of a music library. Each list is
+// sorted by kind again, so a HolyArrs that ignores kind does not give a title twice; and when one list fails the
+// scan is partial and the other list is still read.
+func TestTheScanAsksForMoviesAndShowsApart(t *testing.T) {
+	all := `[{"id":1,"name":"Film","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":50,"name":"Show","year":2015,"kind":"show","runtime_minutes":45,"slots":[]},
+{"id":90,"name":"Artist","year":0,"kind":"artist","slots":[]}]`
+	var mu sync.Mutex
+	var asked []string
+	var failShows, honour bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		kind := r.URL.Query().Get("kind")
+		mu.Lock()
+		asked = append(asked, kind)
+		fs, h := failShows, honour
+		mu.Unlock()
+		if kind == "show" && fs {
+			http.Error(w, "busy", 503)
+			return
+		}
+		var list []map[string]any
+		var raw []map[string]any
+		json.Unmarshal([]byte(all), &raw)
+		for _, x := range raw {
+			if !h || x["kind"] == kind {
+				list = append(list, x)
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"titles": list})
+	})
+	mux.HandleFunc("/api/v1/titles/50/episodes", func(w http.ResponseWriter, r *http.Request) {
+		f := `{"file":{"State":"present","Role":"main","Size":1000000000,"MediaInfo":{"width":1280,"height":720,"audio_codec":"aac","video_codec":"h264","audio_channels":"2.0","runtime_seconds":2700}}}`
+		io.WriteString(w, `{"episodes":[{"season":1,"episode":1,"name":"One","slots":[`+f+`]}]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient(srv.URL, "tok", "")
+	for _, h := range []bool{true, false} {
+		honour = h
+		snap, err := Fetch(context.Background(), c)
+		if err != nil || snap.Partial || len(snap.Rows) != 1 || len(snap.Shows) != 1 {
+			t.Fatalf("honouring kind=%v: %v, %d movies, %d shows", h, err, len(snap.Rows), len(snap.Shows))
+		}
+	}
+	sort.Strings(asked)
+	if strings.Join(asked, ",") != "movie,movie,show,show" {
+		t.Errorf("each scan asks for movies and for shows: %v", asked)
+	}
+	failShows = true
+	snap, err := Fetch(context.Background(), c)
+	if err != nil || !snap.Partial || len(snap.Rows) != 1 || len(snap.Shows) != 0 {
+		t.Errorf("a failing list of shows leaves a partial scan with the movies: %v, %+v", err, snap)
+	}
+}
+
+// reply gives the loader page while the first scan runs, not an error.
+func TestReplyGivesTheLoaderWhileTheFirstScanRuns(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(1500 * time.Millisecond)
+		io.WriteString(w, `{"titles":[]}`)
+	})
+	mux.HandleFunc("/api/v1/downloads/view", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"downloads":[]}`) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	j := job{ID: json.RawMessage(`"j1"`), Op: "file", Payload: json.RawMessage(`{"path":"fidelity.html"}`)}
+	start := time.Now()
+	out := reply(context.Background(), cache, j)
+	ans, ok := out["data"].(feedAnswer)
+	if !ok || ans.Status != 200 || !strings.Contains(string(ans.Body), "Reading your library") || out["error"] != nil {
+		t.Fatalf("the loader page is the answer: %+v", out)
+	}
+	if time.Since(start) > time.Second {
+		t.Errorf("the loader comes quickly: %s", time.Since(start))
+	}
+}
+
+// A scan tells how far it is: the titles read so far, then the requests made out of the total of them.
+func TestAScanReportsItsProgress(t *testing.T) {
+	titles := `{"titles":[
+{"id":1,"name":"Film","year":2010,"kind":"movie","runtime_minutes":100,"slots":[{"file":` + goodFile + `}]},
+{"id":50,"name":"Show","year":2015,"kind":"show","runtime_minutes":45,"slots":[]}]}`
+	srv := libraryServer(t, titles, `{"downloads":[]}`, nil)
+	var mu sync.Mutex
+	var got []Progress
+	_, err := fetchWith(context.Background(), NewClient(srv.URL, "tok", ""), func(p Progress) {
+		mu.Lock()
+		got = append(got, p)
+		mu.Unlock()
+	})
+	if err != nil || len(got) < 3 {
+		t.Fatalf("%v, %v", err, got)
+	}
+	if got[0].Phase != "list" {
+		t.Errorf("it starts by reading the list: %v", got[0])
+	}
+	last := got[len(got)-1]
+	if last.Phase != "details" || last.Total != 1 || last.Done != 1 {
+		t.Errorf("it ends with the one show read, of one request in all (the movie's file came with the list): %+v", last)
+	}
+}
+
+// Callers queued behind a failing scan take its result instead of each running a scan of their own.
+func TestQueuedCallersShareAFailedScan(t *testing.T) {
+	var scans atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("kind") == "movie" {
+			scans.Add(1)
+		}
+		time.Sleep(150 * time.Millisecond)
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := cache.Page(context.Background()); err == nil {
+				t.Error("no snapshot and a failed scan: want an error")
+			}
+		}()
+		time.Sleep(10 * time.Millisecond)
+	}
+	wg.Wait()
+	if n := scans.Load(); n != 1 {
+		t.Errorf("%d scans for callers that queued behind one, want 1", n)
+	}
+}
+
+// The refresh button loads rescan-<time>.js: the plugin then scans again at once, even right after a scan, and
+// the page view that follows gets the new scores, not the old ones.
+func TestTheRefreshButtonForcesAScan(t *testing.T) {
+	var scans atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("kind") == "movie" {
+			scans.Add(1)
+		}
+		io.WriteString(w, `{"titles":[]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), 10*time.Minute)
+	ctx := context.Background()
+	if _, err := cache.Page(ctx); err != nil || scans.Load() != 1 {
+		t.Fatalf("first view: %v, %d scans", err, scans.Load())
+	}
+	if _, err := cache.Page(ctx); err != nil || scans.Load() != 1 {
+		t.Fatalf("a view right after a scan shows it as it is: %d scans", scans.Load())
+	}
+	before := cache.LastScan()
+	j := job{ID: json.RawMessage(`1`), Op: "file", Payload: json.RawMessage(`{"path":"rescan-1700000000000.js"}`)}
+	out := reply(ctx, cache, j)
+	if a, ok := out["data"].(feedAnswer); !ok || a.Status != 200 || len(a.Body) != 0 {
+		t.Fatalf("the rescan file answers at once and empty: %+v", out["data"])
+	}
+	if _, err := cache.Page(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := scans.Load(); n != 2 {
+		t.Errorf("one more scan, whether the file's or the page view's: %d scans", n)
+	}
+	if !cache.LastScan().After(before) {
+		t.Error("the time of the last scan moves, which starts the 15 minutes and the 6 hours again")
+	}
+}
+
+// The page says when the next scan is: the planned one when there is one, else the age after which opening the page scans.
+func TestThePageSaysWhenTheNextScanIs(t *testing.T) {
+	s := demoSnapshot()
+	at := time.Date(2026, 12, 16, 11, 18, 0, 0, time.UTC)
+	s.At = at
+	b, err := RenderPageNext(s, at.Add(6*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `Next scan <time class="ts" datetime="2026-12-16T17:18:00Z">`) {
+		t.Error("the planned scan is the next one")
+	}
+	b, err = RenderPage(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `Next scan when the page is opened after <time class="ts" datetime="2026-12-16T11:33:00Z">`) {
+		t.Error("with no planned scan, the next one is the first view after 15 minutes")
+	}
 }

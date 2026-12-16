@@ -7,12 +7,12 @@ var Fidelity = (function () {
   'use strict';
   var AUDIO_MBPS = { truehd: 4.0, dtshd: 3.5, eac3: 0.45, dts: 1.5, ac3: 0.45, aac: 0.3, opus: 0.15 };
   var CODEC_EFF = { hevc: 1.5, av1: 1.8, vp9: 1.3, h264: 1.0 };
-  var REF_MBPS = { 2160: 9, 1080: 3.5, 720: 2.0, 480: 1.0 };
+  var REF_MBPS = { 2160: 5.5, 1080: 3.5, 720: 2.0, 480: 1.0 };
   var CAP_NOTE = { 2160: 10, 1080: 9.5, 720: 7, 480: 5 };
   var AUDIO_BASE = { eac3: 8.5, dts: 8, ac3: 7.5, aac: 7, opus: 8, vorbis: 6.5 };
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
-  // A file as the score sees it: {size (bytes), runtime (seconds), year, res, video, audio, chans}.
+  // A file as the score sees it: {size (bytes), runtime (seconds), year, res, video, audio, chans, fps, depth}.
   function totalMbps(f) { return f.size * 8 / Math.max(f.runtime, 1) / 1e6; }
   function audioNote(f) {
     var lossless = f.audio === 'truehd' || f.audio === 'dtshd' || f.audio === 'flac';
@@ -28,9 +28,12 @@ var Fidelity = (function () {
   function refFor(f) {
     var y = f.year || 2000, res = has(REF_MBPS, f.res) ? f.res : 480, ref = REF_MBPS[res];
     if (y <= 1965) ref *= 0.6; else if (y <= 1985) ref *= 0.8;
-    return ref;
+    return ref * fpsFactor(f.fps);
   }
-  function codecEff(f) { return has(CODEC_EFF, f.video) ? CODEC_EFF[f.video] : 0.7; }
+  // How many more bits a file needs because it has more images a second than the 24 the references are for.
+  function fpsFactor(fps) { return Math.max(1, Math.min(2.5, (fps || 0) / 24)); }
+  // A 10-bit (or more) encode counts for 10% more: it holds the same picture with a little less bitrate.
+  function codecEff(f) { return (has(CODEC_EFF, f.video) ? CODEC_EFF[f.video] : 0.7) * (f.depth >= 10 ? 1.1 : 1); }
   function videoNote(f, vm) {
     var res = has(REF_MBPS, f.res) ? f.res : 480;
     var raw = 10 * (1 - Math.exp(-vm * codecEff(f) / refFor(f)));
@@ -79,15 +82,22 @@ var Fidelity = (function () {
     if (ac.indexOf('dtshd') > -1 || ac.indexOf('dts_hd') > -1) ac = 'dtshd';
     var vc = String(m.video_codec || '').toLowerCase() || 'h264';
     var ch = typeof m.audio_channels === 'string' && m.audio_channels !== '' ? m.audio_channels : '5.1';
-    return { size: f.Size, runtime: secs || runtime, year: year, res: res, video: vc, audio: ac, chans: ch, hasSeconds: secs > 0 };
+    var fps = Number(m.frame_rate) > 0 ? Number(m.frame_rate) : 0;
+    return { size: f.Size, runtime: secs || runtime, year: year, res: res, video: vc, audio: ac, chans: ch, fps: fps, depth: Number(m.bit_depth) > 0 ? Number(m.bit_depth) : 0, hasSeconds: secs > 0 };
   }
 
   function round1(x) { return Math.floor(x * 10 + 0.5) / 10; }
 
-  // scoreFile scores one file, {size, runtime, year, res, video, audio, chans}: what the page shows of a movie.
+  // scoreFile scores one file, {size, runtime, year, res, video, audio, chans, fps, depth}: what the page shows of a movie.
   function scoreFile(f) {
     return { note: note(f), res: f.res, video: f.video, audio: f.audio, chans: f.chans,
       mbps: round1(totalMbps(f)), gb: round1(f.size / 1e9), limit: limit(f) };
+  }
+
+  // analysed says HolyArrs has read the file (library.go does the same): a file it has not read is left out.
+  function analysed(f) {
+    var m = f.MediaInfo;
+    return !!m && ((m.width || 0) > 0 || (m.height || 0) > 0 || !!m.video_codec);
   }
 
   // episodeRows scores the episodes of a show that have a file, from GET /titles/{id}/episodes?files=1.
@@ -99,7 +109,7 @@ var Fidelity = (function () {
       var best = null, id = 0;
       (e.slots || []).forEach(function (sl) {
         var f = sl.file;
-        if (!f || f.State !== 'present' || (f.Role && f.Role !== 'main')) return;
+        if (!f || f.State !== 'present' || (f.Role && f.Role !== 'main') || !analysed(f)) return;
         if (!best || f.Size > best.Size) { best = f; id = sl.file_id || 0; }
       });
       if (!best) return;

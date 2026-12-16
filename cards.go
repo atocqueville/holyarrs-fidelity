@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // Card is what HolyArrs draws for a Home widget or a title page section. It is plain data:
@@ -23,8 +24,7 @@ type CardRow struct {
 }
 
 const (
-	pagePath = "/plugins/" + pageID + "/" + pageID
-	lowScore = 70 // below this a movie counts as worth upgrading
+	pagePath = "/add-ons/" + pageID + "/" + pageID
 )
 
 func score100(note float64) int { return int(math.Round(note * 10)) }
@@ -41,9 +41,6 @@ func clean(s string) string {
 // SectionCard is the card on a movie's page: its score and what holds it back.
 func SectionCard(r Row) Card {
 	sub := fmt.Sprintf("%s · %s · %.1f Mb/s · %s %s", resLabel(r.Res), codecName(r.Video), r.Mbps, strings.ToUpper(r.Audio), r.Chans)
-	if r.Estimated {
-		sub += " · estimated from the release name"
-	}
 	return Card{Title: "Fidelity", Rows: []CardRow{
 		{Value: fmt.Sprint(score100(r.Note)), Text: "/ 100", Sub: clean(sub)},
 		{Text: clean(r.Limit.Head), Sub: clean(r.Limit.Detail)},
@@ -64,29 +61,25 @@ func (s *Snapshot) FindRow(id int) (Row, bool) {
 }
 
 // WidgetCard is the Home widget: the library average as one figure drawn like a Home tile, which
-// is also the link to the Fidelity page, and under it how many movies are worth upgrading.
+// is also the link to the Fidelity page, and under it the time of the last scan. Every file counts once,
+// a movie as much as an episode, so the figure is the average score of all the files and a long show
+// weighs what its episodes weigh.
 func WidgetCard(s *Snapshot) Card {
-	if len(s.Rows) == 0 {
-		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No movie file to score yet"}}}
-	}
-	sum, low := 0, 0
+	movies, episodes := len(s.Rows), 0
+	movieSum, showSum := 0, 0
 	for _, r := range s.Rows {
-		n := score100(r.Note)
-		sum += n
-		if n < lowScore {
-			low++
-		}
+		movieSum += score100(r.Note)
 	}
-	avg := int(math.Round(float64(sum) / float64(len(s.Rows))))
-	sub := "Nothing to upgrade"
-	switch low {
-	case 0:
-	case 1:
-		sub = fmt.Sprintf("1 movie under %d could be upgraded", lowScore)
-	default:
-		sub = fmt.Sprintf("%d movies under %d could be upgraded", low, lowScore)
+	for _, r := range s.Shows {
+		episodes += r.Episodes
+		showSum += r.Points
 	}
+	files := movies + episodes
+	if files == 0 {
+		return Card{Title: "Fidelity", Rows: []CardRow{{Text: "No file to score yet"}}}
+	}
+	avg := func(sum, n int) int { return int(math.Round(float64(sum) / float64(n))) }
 	return Card{Title: "Fidelity", Rows: []CardRow{
-		{Value: fmt.Sprint(avg), Text: "/ 100 · library average", Sub: sub, Link: pagePath},
+		{Value: fmt.Sprint(avg(movieSum+showSum, files)), Text: "/ 100 · library average", Sub: "Synced " + s.At.In(time.Local).Format("Jan 2, 15:04 MST"), Link: pagePath},
 	}}
 }
