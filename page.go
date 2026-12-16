@@ -158,7 +158,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <button type="button" class="info" id="open" aria-label="How the score is calculated" title="How the score is calculated"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
 <button type="button" class="info" id="again" aria-label="Refresh the scores" title="Refresh the scores"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></button>
 </div>
-<p class="upd">Scores updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time></p>
+<p class="upd">Scores updated <time class="ts" datetime="{{.AtISO}}">{{.At}}</time> · {{if .AutoNext}}Next scan <time class="ts" datetime="{{.NextISO}}">{{.Next}}</time>{{else}}Next scan when the page is opened after <time class="ts" datetime="{{.NextISO}}">{{.Next}}</time>{{end}}</p>
 {{range .Kinds}}<div class="card" data-kind="{{.Kind}}"{{if .Hidden}} hidden{{end}}><table><thead><tr>
 <th data-k="s" data-col="film"><button type="button">{{.Title}} <span class="arrow">↑</span></button></th>
 <th data-k="n" data-col="note" class="n" aria-sort="ascending"><button type="button">Score <span class="arrow">↑</span></button></th>
@@ -192,7 +192,7 @@ dialog::backdrop{background:rgb(0 0 0/55%)}
 <div class="blk"><h3>Home card</h3>
 <p>The big figure is the average of every file: a movie counts for 1 and so does each episode, so a long show weighs more than a single film. A movie that is only downloading is not counted. Under it, the date of the last reading of the library.</p></div>
 <div class="blk"><h3>Keeping it up to date</h3>
-<p>The scores are worked out when the page opens, from a fresh reading of the library when the last one is more than 30 seconds old. The Home card also follows every reading, and one is made on its own every 6 hours. The refresh button next to this one reads the library again now and recalculates. Click a movie or an episode to open its page in the library.</p></div>
+<p>The scores are worked out when the page opens, from a fresh reading of the library when the last one is more than 15 minutes old. The Home card also follows every reading, and one is made on its own every 6 hours. The refresh button next to this one reads the library again right now, whatever the age of the last reading, and starts the 15 minutes and the 6 hours over. Click a movie or an episode to open its page in the library.</p></div>
 </div>
 </dialog>
 <script type="application/json" id="data">{{.Data}}</script>
@@ -325,13 +325,16 @@ Array.prototype.forEach.call(document.querySelectorAll('time.ts'),function(e){va
 if(!isNaN(d))e.textContent=d.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});});
 var dlg=document.getElementById('how');
 document.getElementById('open').onclick=function(){dlg.showModal();};
-// Refresh: the page can only ask the plugin by loading itself again, and the plugin scans again when its last
-// scan is old. The address the page was loaded from lasts about ten minutes: past that, a reload cannot work.
+// Refresh: the page can only reach the plugin by loading a file of it. It loads rescan-<time>.js, which makes the
+// plugin scan again now, whatever the age of the last scan, and then loads itself again. The address the page
+// was loaded from lasts about ten minutes: past that, nothing can be loaded.
 var loadedAt=Date.now(),again=document.getElementById('again');
 again.onclick=function(){
-if(Date.now()-loadedAt>9*60*1000){toast('This page has been open too long to reload itself. Leave it and open it again to refresh the scores.');return;}
+if(Date.now()-loadedAt>9*60*1000){toast('This page has been open too long to refresh itself. Leave it and open it again to refresh the scores.');return;}
 again.disabled=true;again.classList.add('spin');again.title='Refreshing…';
-location.reload();};
+var s=document.createElement('script');s.src='rescan-'+Date.now()+'.js';
+s.onload=s.onerror=function(){location.reload();};
+document.head.appendChild(s);};
 document.getElementById('close').onclick=function(){dlg.close();};
 dlg.addEventListener('click',function(e){if(e.target===dlg)dlg.close();});
 var bar=document.querySelector('.bar');
@@ -444,7 +447,15 @@ func sortedByNote(rows []Row) []Row {
 }
 
 // RenderPage builds the page for a snapshot: the movies first, the TV shows behind the selector.
-func RenderPage(s *Snapshot) ([]byte, error) {
+func RenderPage(s *Snapshot) ([]byte, error) { return RenderPageNext(s, time.Time{}) }
+
+// RenderPageNext is RenderPage with the time of the next scan nobody asked for (zero when none is planned: then
+// the next scan is the one a view of the page makes once the snapshot is older than pageAge).
+func RenderPageNext(s *Snapshot, next time.Time) ([]byte, error) {
+	auto := !next.IsZero()
+	if !auto {
+		next = s.At.Add(pageAge)
+	}
 	movies := newKindPage("movie", "Movie", "movie", false, s.Rows)
 	shows := newKindPage("show", "Show", "show", true, s.Shows)
 	data, err := pageData(s)
@@ -454,6 +465,7 @@ func RenderPage(s *Snapshot) ([]byte, error) {
 	var buf bytes.Buffer
 	err = pageTmpl.Execute(&buf, map[string]any{
 		"At": s.At.Format("2006-01-02 15:04 UTC"), "AtISO": s.At.UTC().Format(time.RFC3339),
+		"Next": next.UTC().Format("2006-01-02 15:04 UTC"), "NextISO": next.UTC().Format(time.RFC3339), "AutoNext": auto,
 		"Movies": movies, "Kinds": []kindPage{movies, shows}, "ScoreJS": template.JS(scoreJS), "Data": data,
 	})
 	return buf.Bytes(), err

@@ -524,6 +524,9 @@ type Cache struct {
 	retry     bool            // the last scan did not give a whole picture: the next one should come soon
 	lastEnd   time.Time       // when the last scan ended, and with which error: a caller that queued before reuses it
 	lastErr   error
+	next      time.Time     // when the next scan nobody asked for is due, zero when none is planned
+	stale     bool          // a person asked for a new scan: no snapshot is young enough until one is made
+	scanned   chan struct{} // told, without waiting, each time a scan ends
 }
 
 func (k *Cache) setRetry(v bool) {
@@ -546,7 +549,42 @@ func (k *Cache) OnScan(f func(*Snapshot)) {
 	k.mu.Unlock()
 }
 
-func NewCache(c *Client, ttl time.Duration) *Cache { return &Cache{c: c, ttl: ttl} }
+func NewCache(c *Client, ttl time.Duration) *Cache {
+	return &Cache{c: c, ttl: ttl, scanned: make(chan struct{}, 1)}
+}
+
+// Scanned says, on each receive, that a scan has ended (whoever started it) since the last one was received.
+func (k *Cache) Scanned() <-chan struct{} { return k.scanned }
+
+// SetNext notes when the next scan nobody asked for is due; the page tells it.
+func (k *Cache) SetNext(t time.Time) {
+	k.mu.Lock()
+	k.next = t
+	k.mu.Unlock()
+}
+
+// NextScan is when the next scan nobody asked for is due, zero when none is planned.
+func (k *Cache) NextScan() time.Time {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.next
+}
+
+// LastScan is when the last scan ended, zero before the first.
+func (k *Cache) LastScan() time.Time {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.lastEnd
+}
+
+// Rescan asks for a new scan whatever the age of the last one, and starts it. The request is noted before it
+// returns, so a page view that follows cannot be answered with the old snapshot.
+func (k *Cache) Rescan(ctx context.Context) {
+	k.mu.Lock()
+	k.stale = true
+	k.mu.Unlock()
+	go k.refresh(ctx, false, pageAge)
+}
 
 // Peek returns the last snapshot at once, however old, or nil before the first scan.
 // A title page waits two seconds at most, so it must never wait for a scan.
@@ -559,15 +597,13 @@ func (k *Cache) Peek() *Snapshot {
 // Get returns a snapshot younger than the cache time, or builds a new one.
 func (k *Cache) Get(ctx context.Context) (*Snapshot, error) { return k.refresh(ctx, false, k.ttl) }
 
-// minPageAge is the youngest a snapshot must be for a page view to take it as it is.
-const minPageAge = 30 * time.Second
+// pageAge is the youngest a snapshot must be for a page view to take it as it is, whatever the size of the library.
+const pageAge = 15 * time.Minute
 
-// Page is for a person who opens or reloads the page: the Refresh button reloads it, and the page can only
-// tell the plugin by asking for itself again. A snapshot younger than 30 seconds is shown as it is; an older one
-// is scanned again. A big library, whose scan takes long, keeps a longer age (ten times the last scan, never
-// more than the cache time) so that opening the page does not wait for a scan each time.
+// Page is for a person who opens or reloads the page: a snapshot younger than 15 minutes is shown as it is,
+// an older one is scanned again.
 func (k *Cache) Page(ctx context.Context) (*Snapshot, error) {
-	return k.refresh(ctx, false, k.pageAge())
+	return k.refresh(ctx, false, pageAge)
 }
 
 // errScanning says the library is still being read and there are no scores to show yet (or none worth showing).
@@ -575,10 +611,8 @@ var errScanning = errors.New("the library is still being scanned")
 
 // PageWithin is Page for a request HolyArrs gives up on: it waits 10 seconds for the plugin's answer and then
 // drops the request, so a late answer is refused with a 404. A scan that is not done after quick is left to
-// finish, and the page is told so with errScanning: it shows a loader that asks again. Only when the scan has
-// run for patience already, and there are old scores, are those shown as they are, so that a hung scan never
-// keeps the page behind a loader.
-func (k *Cache) PageWithin(ctx context.Context, quick, patience time.Duration) (*Snapshot, error) {
+// finish, and the page is told so with errScanning: it shows a loader that asks again, however long the scan lasts.
+func (k *Cache) PageWithin(ctx context.Context, quick time.Duration) (*Snapshot, error) {
 	type result struct {
 		s   *Snapshot
 		err error
@@ -595,13 +629,6 @@ func (k *Cache) PageWithin(ctx context.Context, quick, patience time.Duration) (
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	k.mu.RLock()
-	scanning, since, old := k.scanning, k.scanStart, k.snap
-	k.mu.RUnlock()
-	if scanning && old != nil && time.Since(since) > patience {
-		log.Printf("the scan has run for %s: showing the scores from %s", time.Since(since).Round(time.Second), old.At.Format(time.RFC3339))
-		return old, nil
-	}
 	return nil, errScanning
 }
 
@@ -615,20 +642,6 @@ func (k *Cache) ScanProgress() (p Progress, elapsed time.Duration, ok bool) {
 	return k.progress, time.Since(k.scanStart), true
 }
 
-func (k *Cache) pageAge() time.Duration {
-	k.mu.RLock()
-	took := k.took
-	k.mu.RUnlock()
-	age := 10 * took
-	if age < minPageAge {
-		age = minPageAge
-	}
-	if age > k.ttl {
-		age = k.ttl
-	}
-	return age
-}
-
 // refresh scans the library unless a snapshot younger than maxAge exists (and force is off).
 func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (*Snapshot, error) {
 	queued := time.Now()
@@ -637,7 +650,10 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	if w := time.Since(queued); w > 2*time.Second {
 		log.Printf("a scan waited %s for the scan already running", w.Round(time.Millisecond))
 	}
-	if s := k.Peek(); s != nil && !force && time.Since(s.At) < maxAge {
+	k.mu.RLock()
+	stale := k.stale
+	k.mu.RUnlock()
+	if s := k.Peek(); s != nil && !force && !stale && time.Since(s.At) < maxAge {
 		return s, nil
 	}
 	// A scan that ended while this caller waited is the answer: scanning again would only repeat it, and a failing
@@ -645,7 +661,7 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	k.mu.RLock()
 	end, endErr := k.lastEnd, k.lastErr
 	k.mu.RUnlock()
-	if !force && end.After(queued) {
+	if !force && !stale && end.After(queued) {
 		if s := k.Peek(); s != nil {
 			return s, nil
 		}
@@ -653,7 +669,7 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	}
 	start := time.Now()
 	k.mu.Lock()
-	k.scanning, k.scanStart, k.progress = true, start, Progress{Phase: "list"}
+	k.scanning, k.scanStart, k.progress, k.stale = true, start, Progress{Phase: "list"}, false
 	k.mu.Unlock()
 	s, err := fetchWith(ctx, k.c, func(p Progress) {
 		k.mu.Lock()
@@ -664,6 +680,10 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	k.scanning = false
 	k.lastEnd, k.lastErr = time.Now(), err
 	k.mu.Unlock()
+	select {
+	case k.scanned <- struct{}{}:
+	default:
+	}
 	if err != nil {
 		log.Printf("scan failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 		if old := k.Peek(); old != nil {

@@ -433,9 +433,9 @@ func fmtRows(c Card) string {
 }
 
 // The Refresh button reloads the page, and the plugin can only tell that a person asked again by the request itself.
-// So a page view scans again when the last scan is older than 30 seconds, where the Home card's cache time is
+// So a page view scans again when the last scan is older than 15 minutes, where the Home card's cache time is
 // ten minutes; a view just after a scan shows it as it is.
-func TestOpeningThePageAgainScansAgainAfterThirtySeconds(t *testing.T) {
+func TestOpeningThePageAgainScansAgainAfterFifteenMinutes(t *testing.T) {
 	var scans int
 	var mu sync.Mutex
 	mux := http.NewServeMux()
@@ -465,30 +465,18 @@ func TestOpeningThePageAgainScansAgainAfterThirtySeconds(t *testing.T) {
 		t.Errorf("a view right after a scan shows it as it is: %d scans", count())
 	}
 	age := func(d time.Duration) { cache.mu.Lock(); cache.snap.At = time.Now().Add(-d); cache.mu.Unlock() }
-	age(31 * time.Second)
-	if _, err := cache.Get(ctx); err != nil || count() != 1 {
-		t.Errorf("the Home card keeps its ten minutes: %d scans", count())
+	age(14 * time.Minute)
+	if _, err := cache.Page(ctx); err != nil || count() != 1 {
+		t.Errorf("a view 14 minutes after a scan shows it as it is: %d scans", count())
 	}
+	age(16 * time.Minute)
 	if _, err := cache.Page(ctx); err != nil || count() != 2 {
-		t.Errorf("a view 31 seconds after a scan scans again: %d scans", count())
-	}
-	// A library whose scan takes long keeps its snapshot longer, so that opening the page does not wait each time.
-	cache.mu.Lock()
-	cache.took = 2 * time.Minute
-	cache.mu.Unlock()
-	age(5 * time.Minute)
-	if _, err := cache.Page(ctx); err != nil || count() != 2 {
-		t.Errorf("a slow scan (2 min) 5 minutes ago is still good: %d scans", count())
-	}
-	age(11 * time.Minute)
-	if _, err := cache.Page(ctx); err != nil || count() != 3 {
-		t.Errorf("past the cache time it always scans again: %d scans", count())
+		t.Errorf("a view 16 minutes after a scan scans again: %d scans", count())
 	}
 }
 
 // HolyArrs waits 10 seconds for a page file and then drops the request (the plugin's late answer gets a 404).
-// So a page view whose scan is slow is told so after a moment, and the scan carries on on its own; old scores
-// are shown only once the scan has been running for long.
+// So a page view whose scan is slow is told so after a moment, and the scan carries on on its own, whatever the age of the old scores.
 func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
 	var mu sync.Mutex
 	slow := false
@@ -515,7 +503,7 @@ func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
 	slow = true
 	mu.Unlock()
 	start := time.Now()
-	if _, err := cache.PageWithin(ctx, 100*time.Millisecond, time.Hour); !errors.Is(err, errScanning) || time.Since(start) > 400*time.Millisecond {
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond); !errors.Is(err, errScanning) || time.Since(start) > 400*time.Millisecond {
 		t.Fatalf("the first view is told the library is being scanned, quickly: %v, %s", err, time.Since(start))
 	}
 	time.Sleep(900 * time.Millisecond)
@@ -523,30 +511,25 @@ func TestASlowScanDoesNotHoldThePageBack(t *testing.T) {
 	if first == nil {
 		t.Fatal("the scan carries on after the answer")
 	}
-	// Old scores and a scan that is slow: still the loader, until the scan has run for the patience.
-	cache.mu.Lock()
-	cache.snap.At = time.Now().Add(-time.Minute)
-	cache.mu.Unlock()
-	if _, err := cache.PageWithin(ctx, 100*time.Millisecond, time.Hour); !errors.Is(err, errScanning) {
+	// Old scores and a scan that is slow: still the loader, however long the scan has run.
+	age := func(d time.Duration) { cache.mu.Lock(); cache.snap.At = time.Now().Add(-d); cache.mu.Unlock() }
+	age(time.Hour)
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond); !errors.Is(err, errScanning) {
 		t.Fatalf("a scan that has just begun is waited for: %v", err)
 	}
 	time.Sleep(900 * time.Millisecond)
-	cache.mu.Lock()
-	cache.snap.At = time.Now().Add(-time.Minute)
-	cache.mu.Unlock()
-	s, err := cache.PageWithin(ctx, 100*time.Millisecond, 50*time.Millisecond)
-	if err != nil || s == nil {
-		t.Fatalf("after the patience the old scores are shown: %v", err)
+	age(time.Hour)
+	if _, err := cache.PageWithin(ctx, 100*time.Millisecond); !errors.Is(err, errScanning) {
+		t.Fatalf("old scores are not shown while a scan runs: %v", err)
 	}
+	time.Sleep(900 * time.Millisecond)
 	// A quick scan is just waited for.
 	mu.Lock()
 	slow = false
 	mu.Unlock()
 	time.Sleep(700 * time.Millisecond)
-	cache.mu.Lock()
-	cache.snap.At = time.Now().Add(-time.Minute)
-	cache.mu.Unlock()
-	if s, err := cache.PageWithin(ctx, time.Second, time.Hour); err != nil || s == nil || time.Since(s.At) > 10*time.Second {
+	age(time.Hour)
+	if s, err := cache.PageWithin(ctx, time.Second); err != nil || s == nil || time.Since(s.At) > 10*time.Second {
 		t.Errorf("a quick scan gives fresh scores: %v", err)
 	}
 }
@@ -848,5 +831,64 @@ func TestQueuedCallersShareAFailedScan(t *testing.T) {
 	wg.Wait()
 	if n := scans.Load(); n != 1 {
 		t.Errorf("%d scans for callers that queued behind one, want 1", n)
+	}
+}
+
+// The refresh button loads rescan-<time>.js: the plugin then scans again at once, even right after a scan, and
+// the page view that follows gets the new scores, not the old ones.
+func TestTheRefreshButtonForcesAScan(t *testing.T) {
+	var scans atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/titles", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("kind") == "movie" {
+			scans.Add(1)
+		}
+		io.WriteString(w, `{"titles":[]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), 10*time.Minute)
+	ctx := context.Background()
+	if _, err := cache.Page(ctx); err != nil || scans.Load() != 1 {
+		t.Fatalf("first view: %v, %d scans", err, scans.Load())
+	}
+	if _, err := cache.Page(ctx); err != nil || scans.Load() != 1 {
+		t.Fatalf("a view right after a scan shows it as it is: %d scans", scans.Load())
+	}
+	before := cache.LastScan()
+	j := job{ID: json.RawMessage(`1`), Op: "file", Payload: json.RawMessage(`{"path":"rescan-1700000000000.js"}`)}
+	out := reply(ctx, cache, j)
+	if a, ok := out["data"].(feedAnswer); !ok || a.Status != 200 || len(a.Body) != 0 {
+		t.Fatalf("the rescan file answers at once and empty: %+v", out["data"])
+	}
+	if _, err := cache.Page(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := scans.Load(); n != 2 {
+		t.Errorf("one more scan, whether the file's or the page view's: %d scans", n)
+	}
+	if !cache.LastScan().After(before) {
+		t.Error("the time of the last scan moves, which starts the 15 minutes and the 6 hours again")
+	}
+}
+
+// The page says when the next scan is: the planned one when there is one, else the age after which opening the page scans.
+func TestThePageSaysWhenTheNextScanIs(t *testing.T) {
+	s := demoSnapshot()
+	at := time.Date(2026, 12, 16, 11, 18, 0, 0, time.UTC)
+	s.At = at
+	b, err := RenderPageNext(s, at.Add(6*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `Next scan <time class="ts" datetime="2026-12-16T17:18:00Z">`) {
+		t.Error("the planned scan is the next one")
+	}
+	b, err = RenderPage(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `Next scan when the page is opened after <time class="ts" datetime="2026-12-16T11:33:00Z">`) {
+		t.Error("with no planned scan, the next one is the first view after 15 minutes")
 	}
 }

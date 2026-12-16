@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -82,7 +83,7 @@ func serve(ctx context.Context, c *Client, cache *Cache) {
 	declare := func(ctx context.Context) error {
 		// sidebar only suggests the place: the owner still turns "In the sidebar" on, and may move it. Last in the
 		// Library section is right under Statistics, whatever the number of kinds before it.
-		pages := []map[string]any{{"id": pageID, "title": "Library scores", "file": pageFile, "sidebar": map[string]any{"section": "library"}}}
+		pages := []map[string]any{{"id": pageID, "title": "Fidelity", "file": pageFile, "sidebar": map[string]any{"section": "library"}}}
 		if err := c.JSON(ctx, "PUT", pagesPath, pages, nil); err != nil {
 			return err
 		}
@@ -144,9 +145,26 @@ func keepWidget(ctx context.Context, c *Client, cache *Cache, opts Options) {
 		} else if cache.NeedsRetry() {
 			wait = retryTime
 		}
+		// The wait counts from the end of the last scan, whoever started it: a scan from the page or from the
+		// refresh button starts the six hours again.
 		select {
-		case <-ctx.Done():
-		case <-time.After(wait):
+		case <-cache.Scanned():
+		default:
+		}
+		deadline := cache.LastScan().Add(wait)
+		cache.SetNext(deadline)
+		for ctx.Err() == nil && time.Now().Before(deadline) {
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Until(deadline)):
+			case <-cache.Scanned():
+				wait = keepTime
+				if cache.NeedsRetry() {
+					wait = retryTime
+				}
+				deadline = cache.LastScan().Add(wait)
+				cache.SetNext(deadline)
+			}
 		}
 	}
 }
@@ -195,11 +213,12 @@ func pollHook(ctx context.Context, c *Client, path string, declare func(context.
 }
 
 // A page request waits quickWait for a scan; a scan still running after that gets the loader page, which asks
-// again. HolyArrs gives up on the plugin after 10 seconds. After patience of scanning, old scores are shown.
-const (
-	quickWait = 400 * time.Millisecond
-	patience  = 30 * time.Second
-)
+// again. HolyArrs gives up on the plugin after 10 seconds.
+const quickWait = 400 * time.Millisecond
+
+// rescanPrefix starts the name of the file the refresh button loads (rescan-<time>.js, a new name each time so
+// that no cache answers for it).
+const rescanPrefix = "rescan-"
 
 // feedAnswer is what HolyArrs reads back for a page file: a status, a type and the file bytes
 // (a Go []byte travels as base64 in JSON, which is what HolyArrs decodes).
@@ -219,15 +238,21 @@ func reply(ctx context.Context, cache *Cache, j job) map[string]any {
 	}
 	_ = json.Unmarshal(j.Payload, &want)
 	out := map[string]any{"job": json.RawMessage(j.ID)}
-	if j.Op != "file" || want.Path != pageFile {
+	if j.Op == "file" && strings.HasPrefix(want.Path, rescanPrefix) && strings.HasSuffix(want.Path, ".js") {
+		// The refresh button loads this "script": it is how the page tells the plugin to scan again now. The
+		// answer is empty and at once, the scan goes on by itself and the page then asks for itself again.
+		log.Printf("a rescan was asked from the page")
+		cache.Rescan(ctx)
+		out["data"] = feedAnswer{Status: 200, Type: "text/javascript; charset=utf-8", Body: []byte("")}
+	} else if j.Op != "file" || want.Path != pageFile {
 		out["data"] = feedAnswer{Status: 404}
-	} else if snap, err := cache.PageWithin(ctx, quickWait, patience); errors.Is(err, errScanning) {
+	} else if snap, err := cache.PageWithin(ctx, quickWait); errors.Is(err, errScanning) {
 		prog, elapsed, running := cache.ScanProgress()
 		out["data"] = feedAnswer{Status: 200, Type: "text/html; charset=utf-8", Body: loaderPage(prog, elapsed, running)}
 	} else if err != nil {
 		log.Printf("could not read the library for the page: %v", err)
 		out["error"] = "could not read the library"
-	} else if page, err := RenderPage(snap); err != nil {
+	} else if page, err := RenderPageNext(snap, cache.NextScan()); err != nil {
 		log.Printf("could not build the page: %v", err)
 		out["error"] = "could not build the page"
 	} else {
