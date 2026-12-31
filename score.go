@@ -98,7 +98,8 @@ func (f File) refFor() float64 {
 
 // fpsFactor says how many more bits a file needs for the same picture because it has more images a second than
 // the 24 the reference bitrates are for: in proportion, at most 2.5 times (60 images a second). A file at 24
-// (23.976), at 25, or one that does not say, counts as 24: nothing below 24 lowers the reference.
+// (23.976) or one that does not say counts as 24, and nothing below 24 lowers the reference. Above it the rise
+// starts at once: 4% more at 25, 25% more at 30.
 func fpsFactor(fps float64) float64 {
 	return math.Max(1, math.Min(2.5, fps/24))
 }

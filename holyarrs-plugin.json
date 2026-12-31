@@ -1,7 +1,7 @@
 {
   "id": "fidelity",
   "name": "Fidelity",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "atocqueville",
   "description": "Scores every movie and TV show file out of 100, on its own page, on Home and on each movie page.",
   "long_description": "Adds a Fidelity page, which opens from the plugin's card on the Plugins page. It reads your library, scores each movie file out of 100 from its bitrate, codec, resolution, the age of the film and its audio, and lists the lowest scores first so you can pick which movies to upgrade next. A Movies / TV shows switch on the page lists the shows too: one line each with the average score of its episodes, which opens into its seasons and their episodes, each with its own score. In the lists, a click on a movie or an episode opens its page in the library. A card on Home shows the library average of all the files, movies and episodes alike, as a figure like the Home tiles, with the time of the last scan under it. A card on each movie page shows its score and what holds it back. Each card has a switch in the plugin settings. It only reads your library and changes nothing.",
@@ -10,7 +10,7 @@
     "Open the Fidelity page from the plugin's card under Plugins, or look at the card on Home.",
     "Open a movie to see its score and what holds it back."
   ],
-  "whats_new": "Click a movie or episode to open its library page. The Home card averages every file and shows when it last synced. 4K is measured against a lower reference, 50/60 images/s files against a higher one, and 10-bit counts for more. A new button recalculates the scores now.",
+  "whats_new": "Big libraries are read more slowly, so the page keeps answering during a scan. When a scan misses titles, the page shows the last scores instead of the loader. The loader is readable in the dark theme. 25 and 30 images/s also score a little lower, if a score of yours moved.",
   "category": "Library",
   "developers": [
     "atocqueville"
@@ -20,7 +20,7 @@
   "support_email": "alex.detocqueville@gmail.com",
   "support_url": "https://github.com/atocqueville/holyarrs-fidelity/issues",
   "icon_file": "icon.svg",
-  "min_app_version": "1.4.0",
+  "min_app_version": "1.4.1",
   "access": {
     "hosts": [],
     "folders": [],
