@@ -558,6 +558,7 @@ progress{width:100%;height:8px;margin:12px 0 4px;accent-color:var(--ha-accent,#8
 .s{margin-top:4px;font-size:13px}
 @keyframes r{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.sp{animation:none}}
+:root[data-ha-mode=dark]{color-scheme:dark}
 </style></head><body><div class="box"><div class="sp" aria-hidden="true"></div>
 <h1 id="t">Reading your library…</h1>
 <p id="m">{{.Status}}</p>

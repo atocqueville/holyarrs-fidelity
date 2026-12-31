@@ -227,6 +227,9 @@ func fetchWith(ctx context.Context, c *Client, report func(Progress)) (*Snapshot
 			var cp struct {
 				Files []apiFile `json:"files"`
 			}
+			if err := c.pace.wait(ctx); err != nil {
+				return // the plugin is stopping: the scan is dropped below
+			}
 			start := time.Now()
 			err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/copies", id), nil, &cp)
 			note(start, err)
@@ -240,6 +243,9 @@ func fetchWith(ctx context.Context, c *Client, report func(Progress)) (*Snapshot
 		run(func() {
 			var ep struct {
 				Episodes []apiEpisode `json:"episodes"`
+			}
+			if err := c.pace.wait(ctx); err != nil {
+				return // the plugin is stopping: the scan is dropped below
 			}
 			start := time.Now()
 			err := c.JSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/episodes?files=1", id), nil, &ep)
@@ -603,7 +609,22 @@ const pageAge = 15 * time.Minute
 // Page is for a person who opens or reloads the page: a snapshot younger than 15 minutes is shown as it is,
 // an older one is scanned again.
 func (k *Cache) Page(ctx context.Context) (*Snapshot, error) {
+	if s := k.held(); s != nil {
+		return s, nil
+	}
 	return k.refresh(ctx, false, pageAge)
+}
+
+// held is the snapshot a page view takes however old it is: the last scan failed or missed titles, and the next
+// try is running or not due yet. Without it, a title that keeps failing would have each view scan again, and a
+// library that takes longer than quickWait would never leave the loader.
+func (k *Cache) held() *Snapshot {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	if !k.retry || k.stale || (!k.scanning && time.Since(k.lastEnd) >= retryTime) {
+		return nil
+	}
+	return k.snap
 }
 
 // errScanning says the library is still being read and there are no scores to show yet (or none worth showing).
@@ -669,6 +690,9 @@ func (k *Cache) refresh(ctx context.Context, force bool, maxAge time.Duration) (
 	}
 	start := time.Now()
 	k.mu.Lock()
+	if k.stale {
+		k.retry = false // a scan a person asked for is waited for, not covered by the old scores
+	}
 	k.scanning, k.scanStart, k.progress, k.stale = true, start, Progress{Phase: "list"}, false
 	k.mu.Unlock()
 	s, err := fetchWith(ctx, k.c, func(p Progress) {

@@ -342,8 +342,8 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.MinApp != "1.4.0" {
-		t.Errorf("min_app_version should be 1.4.0 (a page opens a library page and suggests its place in the sidebar), got %q", m.MinApp)
+	if m.MinApp != "1.4.1" {
+		t.Errorf("min_app_version should be 1.4.1 (HolyArrs 1.4.0 refuses the sidebar of the page declaration), got %q", m.MinApp)
 	}
 	if n := len([]rune(m.WhatsNew)); n > 300 { // the catalog check refuses a longer one
 		t.Errorf("whats_new is %d characters, the most is 300", n)
@@ -890,5 +890,81 @@ func TestThePageSaysWhenTheNextScanIs(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `Next scan when the page is opened after <time class="ts" datetime="2026-12-16T11:33:00Z">`) {
 		t.Error("with no planned scan, the next one is the first view after 15 minutes")
+	}
+}
+
+// A title that keeps failing does not send each page view into a new scan: the last whole scores are shown
+// until the next try is due, and the refresh button still scans.
+func TestTheOldScoresAreShownUntilTheNextTry(t *testing.T) {
+	var scans atomic.Int32
+	var fail atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/titles" && r.URL.Query().Get("kind") == "movie":
+			scans.Add(1)
+			io.WriteString(w, `{"titles":[{"id":1,"name":"Old Film","year":1962,"kind":"movie","runtime_minutes":100}]}`)
+		case r.URL.Path == "/api/v1/titles":
+			io.WriteString(w, `{"titles":[]}`)
+		case fail.Load():
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+		default:
+			io.WriteString(w, `{"files":[{"State":"present","Role":"main","Size":6000000000,"MediaInfo":{"width":1920,"height":1080,"video_codec":"h264","runtime_seconds":6000}}]}`)
+		}
+	}))
+	defer srv.Close()
+	cache := NewCache(NewClient(srv.URL, "tok", ""), time.Minute)
+	ctx := context.Background()
+	whole, err := cache.Page(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := func() { cache.mu.Lock(); cache.snap.At = time.Now().Add(-time.Hour); cache.mu.Unlock() }
+	old()
+	fail.Store(true)
+	for i := 0; i < 3; i++ {
+		if s, err := cache.PageWithin(ctx, time.Second); err != nil || s != whole {
+			t.Fatalf("view %d: want the last whole scores, got %v", i, err)
+		}
+	}
+	if n := scans.Load(); n != 2 {
+		t.Errorf("%d scans, want 2: the first, then the one that missed a title", n)
+	}
+	cache.mu.Lock()
+	cache.lastEnd = time.Now().Add(-retryTime)
+	cache.mu.Unlock()
+	if _, err := cache.Page(ctx); err != nil || scans.Load() != 3 {
+		t.Errorf("once the next try is due, a view scans: %v, %d scans", err, scans.Load())
+	}
+	fail.Store(false)
+	cache.Rescan(ctx)
+	if s, err := cache.Page(ctx); err != nil || s == whole || scans.Load() != 4 {
+		t.Errorf("the refresh button scans at once: %v, %d scans", err, scans.Load())
+	}
+}
+
+func TestTheScanIsPaced(t *testing.T) {
+	p := newPacer(5, 100)
+	ctx := context.Background()
+	start := time.Now()
+	for i := 0; i < 5; i++ {
+		if err := p.wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := time.Since(start); d > 20*time.Millisecond {
+		t.Errorf("the burst waited %s", d)
+	}
+	for i := 0; i < 10; i++ {
+		if err := p.wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := time.Since(start); d < 90*time.Millisecond {
+		t.Errorf("10 calls past the burst at 100 a second took only %s", d)
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if p.wait(stopped) == nil {
+		t.Error("a stopped plugin must not wait nor call")
 	}
 }

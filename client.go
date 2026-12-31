@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -18,6 +20,7 @@ type Client struct {
 	Token  string // HOLYARRS_PLUGIN_TOKEN, sent as a Bearer token
 	DevKey string // optional: a HolyArrs API key, only for local previews with -render
 	HTTP   *http.Client
+	pace   *pacer // holds the scan under the calls HolyArrs allows a plugin
 }
 
 func NewClient(target, token, devKey string) *Client {
@@ -26,6 +29,50 @@ func NewClient(target, token, devKey string) *Client {
 		Token:  token,
 		DevKey: devKey,
 		HTTP:   &http.Client{Timeout: 120 * time.Second},
+		pace:   newPacer(scanBurst, scanRate),
+	}
+}
+
+// HolyArrs allows a plugin 600 calls a minute, page requests and cards included. A scan asks for one title at a
+// time, so it takes its first scanBurst calls at once and scanRate a second after that: 520 in the first minute,
+// which leaves room to answer the page while a big library is read.
+const (
+	scanBurst = 100
+	scanRate  = 7.0
+)
+
+// pacer lets burst calls through at once, then rate calls a second. Every scan shares it, so that one that
+// follows another does not get a new burst.
+type pacer struct {
+	mu          sync.Mutex
+	burst, rate float64
+	left        float64 // calls that may go now; below zero, calls already waiting their turn
+	last        time.Time
+}
+
+func newPacer(burst int, rate float64) *pacer {
+	return &pacer{burst: float64(burst), rate: rate, left: float64(burst)}
+}
+
+// wait returns when the next call may be made, or with an error when ctx ends first.
+func (p *pacer) wait(ctx context.Context) error {
+	p.mu.Lock()
+	now := time.Now()
+	if !p.last.IsZero() {
+		p.left = math.Min(p.burst, p.left+now.Sub(p.last).Seconds()*p.rate)
+	}
+	p.last = now
+	p.left--
+	d := time.Duration(-p.left / p.rate * float64(time.Second))
+	p.mu.Unlock()
+	if d <= 0 {
+		return ctx.Err()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
 	}
 }
 
